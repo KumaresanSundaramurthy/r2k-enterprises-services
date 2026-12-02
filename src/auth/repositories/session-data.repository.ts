@@ -25,10 +25,7 @@ export class SessionDataRepository {
         "MainMenu.IsDirectLink",
         "MainMenu.DirectUrl",
         "RMM.Sorting",
-        "RMM.CanView",
-        "RMM.CanCreate",
-        "RMM.CanEdit",
-        "RMM.CanDelete"
+        "RMM.CanView"
       )
       .leftJoin("Modules.MainMenusTbl as MainMenu", "MainMenu.MainMenuUID", "RMM.MainMenuUID")
       .where({ "RMM.RoleUID": roleUID, "RMM.IsActive": 1, "RMM.IsDeleted": 0, "RMM.CanView": 1 })
@@ -51,10 +48,7 @@ export class SessionDataRepository {
         "Sub.Icon as SubMenuIcon",
         erpKnexRead.raw("COALESCE(`Mod`.ControllerName, '') as ControllerName"),
         "RSM.Sorting",
-        "RSM.CanView",
-        "RSM.CanCreate",
-        "RSM.CanEdit",
-        "RSM.CanDelete"
+        "RSM.CanView"
       )
       .join("Modules.SubMenusTbl as Sub", function () {
         this.on("Sub.SubMenuUID", "RSM.SubMenuUID").andOn("Sub.IsDeleted", erpKnexRead.raw("0"));
@@ -183,5 +177,35 @@ export class SessionDataRepository {
       .where({ OrgUID: orgUID, Status: 1, IsDeleted: 0 })
       .first();
     return Number(row?.cnt ?? 0);
+  }
+
+  /* All module actions for every module visible to this org, with the role's IsEnabled flag.
+   * Returns a map keyed by ModuleUID string → [{code, label, enabled}], stored in Redis at login. */
+  async getRoleModuleActionsMap(roleUID: number, orgUID: number): Promise<Record<string, Array<{ code: string; label: string; enabled: number }>>> {
+    const rows = await erpKnexRead("Organisation.OrgModuleActionsTbl as OMA")
+      .select(
+        "OMA.ModuleUID",
+        "OMA.ActionCode",
+        "OMA.ActionLabel",
+        erpKnexRead.raw("COALESCE(RMA.IsEnabled, 0) AS IsEnabled")
+      )
+      .leftJoin("UserRole.RoleModuleActionsTbl as RMA", (qb) => {
+        qb.on("RMA.OrgModuleActionUID", "=", "OMA.OrgModuleActionUID")
+          .andOnVal("RMA.RoleUID", "=", roleUID as never);
+      })
+      .where({ "OMA.OrgUID": orgUID })
+      .orderBy([
+        { column: "OMA.ModuleUID", order: "asc" },
+        { column: "OMA.Sorting", order: "asc" },
+        { column: "OMA.ActionCode", order: "asc" },
+      ]);
+
+    const map: Record<string, Array<{ code: string; label: string; enabled: number }>> = {};
+    for (const row of rows) {
+      const key = String(row.ModuleUID);
+      if (!map[key]) map[key] = [];
+      map[key].push({ code: String(row.ActionCode), label: String(row.ActionLabel), enabled: Number(row.IsEnabled) });
+    }
+    return map;
   }
 }

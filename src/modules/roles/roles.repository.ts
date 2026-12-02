@@ -10,10 +10,13 @@ export interface PermissionInput {
   MainMenuUID?: number | string;
   SubMenuUID?: number | string;
   CanView?: number | string;
-  CanCreate?: number | string;
-  CanEdit?: number | string;
-  CanDelete?: number | string;
   Sorting?: number | string;
+}
+
+// One module-action row posted from the Actions modal
+export interface ModuleActionInput {
+  OrgModuleActionUID?: number | string;
+  IsEnabled?: number | string;
 }
 
 const ROLES = "UserRole.RolesTbl";
@@ -61,11 +64,23 @@ export class RolesRepository extends BaseRepository {
   async menusForMatrix(orgUID: number): Promise<{ main: Row[]; sub: Row[] }> {
     const [main, sub] = await Promise.all([
       this.read("Modules.MainMenusTbl as MM")
-        .select("MM.MainMenuUID", "MM.Name", "MM.Icon", "MM.Sorting", this.read.raw("COALESCE(MM.IsDirectLink, 0) AS IsDirectLink"))
+        .select(
+          "MM.MainMenuUID", "MM.Name", "MM.Icon", "MM.Sorting",
+          this.read.raw("COALESCE(MM.IsDirectLink, 0) AS IsDirectLink"),
+          this.read.raw("COALESCE(M.ModuleUID, 0) AS ModuleUID"),
+          this.read.raw("COALESCE(M.DisplayName, MM.Name) AS ModuleName")
+        )
+        .leftJoin("Modules.ModuleTbl as M", "M.ControllerName", "MM.DirectUrl")
         .where({ "MM.OrgUID": orgUID, "MM.IsDeleted": 0, "MM.IsActive": 1 })
         .orderBy("MM.Sorting", "asc"),
       this.read("Modules.SubMenusTbl as SM")
-        .select("SM.SubMenuUID", "SM.MainMenuUID", "SM.ParentSubMenuUID", "SM.IsParent", "SM.Name", "SM.UrlPath as ControllerName", "SM.Icon", "SM.Sorting")
+        .select(
+          "SM.SubMenuUID", "SM.MainMenuUID", "SM.ParentSubMenuUID", "SM.IsParent",
+          "SM.Name", "SM.UrlPath as ControllerName", "SM.Icon", "SM.Sorting",
+          this.read.raw("COALESCE(M.ModuleUID, 0) AS ModuleUID"),
+          this.read.raw("COALESCE(M.DisplayName, SM.Name) AS ModuleName")
+        )
+        .leftJoin("Modules.ModuleTbl as M", "M.ControllerName", "SM.UrlPath")
         .where({ "SM.OrgUID": orgUID, "SM.IsDeleted": 0, "SM.IsActive": 1 })
         .orderBy([
           { column: "SM.MainMenuUID", order: "asc" },
@@ -79,13 +94,87 @@ export class RolesRepository extends BaseRepository {
   async permissions(roleUID: number): Promise<{ main: Row[]; sub: Row[] }> {
     const [main, sub] = await Promise.all([
       this.read("UserRole.RoleMainMenusTbl")
-        .select("RoleMainMenuUID", "MainMenuUID", "CanView", "CanCreate", "CanEdit", "CanDelete")
+        .select("RoleMainMenuUID", "MainMenuUID", "CanView")
         .where({ RoleUID: roleUID, IsDeleted: 0 }),
       this.read("UserRole.RoleSubMenusTbl")
-        .select("RoleSubMenuUID", "SubMenuUID", "CanView", "CanCreate", "CanEdit", "CanDelete")
+        .select("RoleSubMenuUID", "SubMenuUID", "CanView")
         .where({ RoleUID: roleUID, IsDeleted: 0 }),
     ]);
     return { main, sub };
+  }
+
+  // getModuleActions — all actions for a specific module, with this role's IsEnabled status
+  async moduleActionsForModule(roleUID: number, orgUID: number, moduleUID: number): Promise<Row[]> {
+    return this.read("Organisation.OrgModuleActionsTbl as OMA")
+      .select(
+        "OMA.OrgModuleActionUID",
+        "OMA.ActionCode",
+        "OMA.ActionLabel",
+        this.read.raw("COALESCE(RMA.IsEnabled, 0) AS IsEnabled")
+      )
+      .leftJoin("UserRole.RoleModuleActionsTbl as RMA", (qb) => {
+        qb.on("RMA.OrgModuleActionUID", "=", "OMA.OrgModuleActionUID")
+          .andOnVal("RMA.RoleUID", "=", roleUID as never);
+      })
+      .where({ "OMA.OrgUID": orgUID, "OMA.ModuleUID": moduleUID })
+      .orderBy([{ column: "OMA.Sorting", order: "asc" }, { column: "OMA.ActionCode", order: "asc" }]);
+  }
+
+  // seedRoleModuleActions — pre-populate RoleModuleActionsTbl for a newly created role (all disabled)
+  async seedRoleModuleActions(trx: Knex.Transaction, roleUID: number, orgUID: number): Promise<void> {
+    const orgActions = (await trx("Organisation.OrgModuleActionsTbl")
+      .where({ OrgUID: orgUID })
+      .select("OrgModuleActionUID")) as Row[];
+    if (!orgActions.length) return;
+    await trx("UserRole.RoleModuleActionsTbl").insert(
+      orgActions.map((r) => ({
+        RoleUID: roleUID,
+        OrgUID: orgUID,
+        OrgModuleActionUID: Number(r.OrgModuleActionUID),
+        IsEnabled: 0,
+      }))
+    );
+  }
+
+  // saveRoleModuleActions — bulk upsert into RoleModuleActionsTbl
+  async saveModuleActions(trx: Knex.Transaction, roleUID: number, orgUID: number, actions: ModuleActionInput[], userUID: number): Promise<void> {
+    if (!actions.length) return;
+    const now = trx.fn.now();
+    const rows = actions
+      .filter((a) => Number(a.OrgModuleActionUID) > 0)
+      .map((a) => ({
+        RoleUID: roleUID,
+        OrgUID: orgUID,
+        OrgModuleActionUID: Number(a.OrgModuleActionUID),
+        IsEnabled: Number(a.IsEnabled ?? 0) ? 1 : 0,
+        UpdatedBy: userUID,
+        UpdatedOn: now,
+        CreatedBy: userUID,
+        CreatedOn: now,
+      }));
+    if (!rows.length) return;
+    await trx("UserRole.RoleModuleActionsTbl")
+      .insert(rows)
+      .onConflict(["RoleUID", "OrgModuleActionUID"])
+      .merge({
+        IsEnabled: trx.raw("VALUES(IsEnabled)"),
+        UpdatedBy: trx.raw("VALUES(UpdatedBy)"),
+        UpdatedOn: trx.raw("VALUES(UpdatedOn)"),
+      });
+  }
+
+  /* TEMP: queried per page load until role-module-actions are stored in Redis at login.
+   * Delete this method (and pageActionsMap calls) when Redis migration is done. */
+  async pageActionsMap(roleUID: number, orgUID: number, controllerName: string): Promise<Record<string, number>> {
+    const rows = await this.read("Organisation.OrgModuleActionsTbl as OMA")
+      .select("OMA.ActionCode", this.read.raw("COALESCE(RMA.IsEnabled, 0) AS IsEnabled"))
+      .join("Modules.ModuleTbl as M", "M.ModuleUID", "OMA.ModuleUID")
+      .leftJoin("UserRole.RoleModuleActionsTbl as RMA", (qb) => {
+        qb.on("RMA.OrgModuleActionUID", "=", "OMA.OrgModuleActionUID")
+          .andOnVal("RMA.RoleUID", "=", roleUID as never);
+      })
+      .where({ "OMA.OrgUID": orgUID, "M.ControllerName": controllerName });
+    return Object.fromEntries(rows.map((r) => [String(r.ActionCode), Number(r.IsEnabled)]));
   }
 
   // isRoleInUse
@@ -116,9 +205,6 @@ export class RolesRepository extends BaseRepository {
         .onConflict()
         .merge({
           CanView: trx.raw("VALUES(CanView)"),
-          CanCreate: trx.raw("VALUES(CanCreate)"),
-          CanEdit: trx.raw("VALUES(CanEdit)"),
-          CanDelete: trx.raw("VALUES(CanDelete)"),
           Sorting: trx.raw("VALUES(Sorting)"),
           IsActive: 1,
           IsDeleted: 0,
@@ -151,9 +237,6 @@ export class RolesRepository extends BaseRepository {
       .merge({
         RoleMainMenuUID: trx.raw("VALUES(RoleMainMenuUID)"),
         CanView: trx.raw("VALUES(CanView)"),
-        CanCreate: trx.raw("VALUES(CanCreate)"),
-        CanEdit: trx.raw("VALUES(CanEdit)"),
-        CanDelete: trx.raw("VALUES(CanDelete)"),
         Sorting: trx.raw("VALUES(Sorting)"),
         IsActive: 1,
         IsDeleted: 0,
@@ -165,9 +248,6 @@ export class RolesRepository extends BaseRepository {
   private static flags(menu: PermissionInput) {
     return {
       CanView: flag(menu.CanView),
-      CanCreate: flag(menu.CanCreate),
-      CanEdit: flag(menu.CanEdit),
-      CanDelete: flag(menu.CanDelete),
       Sorting: Number(menu.Sorting ?? 0) || 0,
     };
   }

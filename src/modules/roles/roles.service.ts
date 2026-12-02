@@ -7,7 +7,7 @@ import { CiValidationError } from "../../core/response/ci-response";
 import { postInt, postJsonArray } from "../../core/utils/form-values";
 import { OrgInfoCacheService } from "../../libraries/org-info-cache/org-info-cache.service";
 import { SessionSyncService } from "../session-sync/session-sync.service";
-import { PermissionInput, RolesRepository } from "./roles.repository";
+import { ModuleActionInput, PermissionInput, RolesRepository } from "./roles.repository";
 
 type Form = Record<string, unknown>;
 
@@ -43,7 +43,16 @@ export class RolesService {
   async getPermissions(orgUID: number, roleUID: number) {
     if (!roleUID) throw new CiValidationError("RoleUID is required.");
     if (!(await this.repo.find(orgUID, roleUID))) throw new CiValidationError("Role not found.");
-    return { Data: await this.repo.permissions(roleUID) };
+    const perms = await this.repo.permissions(roleUID);
+    return { Data: perms };
+  }
+
+  // getModuleActions — actions for a specific module for a role (lazy-loaded by the modal)
+  async getModuleActions(orgUID: number, roleUID: number, moduleUID: number) {
+    if (!roleUID) throw new CiValidationError("RoleUID is required.");
+    if (!moduleUID) throw new CiValidationError("ModuleUID is required.");
+    const actions = await this.repo.moduleActionsForModule(roleUID, orgUID, moduleUID);
+    return { Data: actions };
   }
 
   // saveRole — create or rename (not a global or default role), with permissions when they are posted
@@ -64,8 +73,11 @@ export class RolesService {
     const data = { Name: name, OrgUID: orgUID, BranchUID: branchUID, IsActive: 1, IsDeleted: 0 };
     await this.db.write.transaction(async (trx) => {
       if (isUpdate) await this.repo.update(orgUID, roleUID, { ...data, UpdatedBy: userUID }, trx);
-      // UpdatedBy has no default in RolesTbl (CI3's insert leaves it out and fails)
-      else roleUID = await this.repo.insert({ ...data, CreatedBy: userUID, UpdatedBy: userUID }, trx);
+      else {
+        // UpdatedBy has no default in RolesTbl (CI3's insert leaves it out and fails)
+        roleUID = await this.repo.insert({ ...data, CreatedBy: userUID, UpdatedBy: userUID }, trx);
+        await this.repo.seedRoleModuleActions(trx, roleUID, orgUID);
+      }
       if (mainMenus.length > 0 || subMenus.length > 0) await this.repo.savePermissions(trx, roleUID, mainMenus, subMenus, userUID);
     });
     await this.clearRoleMenuCaches(orgUID, roleUID);
@@ -86,6 +98,18 @@ export class RolesService {
     return { Message: "Permissions saved successfully." };
   }
 
+  // saveRoleModuleActions — saves action toggles for a role, then busts its actions cache
+  async saveModuleActions(form: Form, ctx: WriteContext) {
+    const roleUID = postInt(form, "RoleUID");
+    if (!roleUID) throw new CiValidationError("RoleUID is required.");
+    if (!(await this.repo.find(ctx.orgUID, roleUID))) throw new CiValidationError("Role not found.");
+    const actions = postJsonArray<ModuleActionInput>(form, "ModuleActions");
+    await this.db.write.transaction((trx) => this.repo.saveModuleActions(trx, roleUID, ctx.orgUID, actions, ctx.userUID));
+    const orgToken = (await this.orgSettings.get(ctx.orgUID)).OrgToken;
+    await this.redis.del(this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken));
+    return { Message: "Actions saved successfully." };
+  }
+
   // deleteRole — not a global, default or assigned role
   async delete(roleUID: number, ctx: WriteContext) {
     if (!roleUID) throw new CiValidationError("RoleUID is required.");
@@ -94,14 +118,21 @@ export class RolesService {
     if (Number(role.IsGlobal)) throw new CiValidationError("Global roles cannot be deleted.");
     if (Number(role.IsDefault)) throw new CiValidationError("Default roles cannot be deleted.");
     if (await this.repo.inUse(roleUID)) throw new CiValidationError("This role is assigned to one or more users. Reassign them first.");
-    await this.repo.update(ctx.orgUID, roleUID, { IsDeleted: 1, IsActive: 0, UpdatedBy: ctx.userUID });
+    await this.db.write.transaction(async (trx) => {
+      await this.repo.update(ctx.orgUID, roleUID, { IsDeleted: 1, IsActive: 0, UpdatedBy: ctx.userUID }, trx);
+      await trx("UserRole.RoleModuleActionsTbl").where({ RoleUID: roleUID }).delete();
+    });
     return { Message: "Role deleted successfully." };
   }
 
-  // The role's menu caches, so its users get the new permissions on their next login / refresh
+  // The role's menu and action caches, so its users get the new permissions on their next login / refresh
   private async clearRoleMenuCaches(orgUID: number, roleUID: number): Promise<void> {
     const orgToken = (await this.orgSettings.get(orgUID)).OrgToken;
-    await this.redis.del(this.redis.orgKey(`role-menus-${roleUID}`, orgToken), this.redis.orgKey(`role-submenus-${roleUID}`, orgToken));
+    await this.redis.del(
+      this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
+      this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
+      this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken)
+    );
   }
 
   // MainMenus / SubMenus — posted as arrays or as JSON strings

@@ -16,7 +16,7 @@ interface BuiltSession {
   menus: DbRow[];
   subMenus: DbRow[];
   modules: DbRow[];
-  permissions: Record<string, { CanView: number; CanCreate: number; CanEdit: number; CanDelete: number }>;
+  permissions: Record<string, { CanView: number }>;
 }
 
 export interface CreatedSession {
@@ -110,6 +110,7 @@ export class SessionService {
     await this.redis.del(
       this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
       this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
+      this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken),
       this.redis.globalKey("global-modules")
     );
 
@@ -178,7 +179,8 @@ export class SessionService {
       if (roleUID > 0) {
         await this.redis.del(
           this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
-          this.redis.orgKey(`role-submenus-${roleUID}`, orgToken)
+          this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
+          this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken)
         );
       }
       await this.redis.del(
@@ -248,6 +250,13 @@ export class SessionService {
         this.loadOrgSubscription(orgUID),
         this.sessionData.getOrgTimezone(orgUID).catch(() => null),
         this.loadSignatures(userUID, orgUID),
+        // Warm role-module-actions cache; PHP controllers read it per page. Result not used in payload.
+        this.cached(this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken), ttl, () =>
+          this.sessionData.getRoleModuleActionsMap(roleUID, orgUID).catch((err: Error) => {
+            this.logger.error(`getRoleModuleActionsMap failed: ${err.message}`);
+            return {} as Record<string, never[]>;
+          })
+        ),
       ]);
 
     const permissions: BuiltSession["permissions"] = {};
@@ -255,9 +264,6 @@ export class SessionService {
       if (subMenu.ControllerName) {
         permissions[subMenu.ControllerName] = {
           CanView: toInt(subMenu.CanView),
-          CanCreate: toInt(subMenu.CanCreate),
-          CanEdit: toInt(subMenu.CanEdit),
-          CanDelete: toInt(subMenu.CanDelete),
         };
       }
     }

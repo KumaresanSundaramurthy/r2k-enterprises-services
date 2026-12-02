@@ -153,7 +153,73 @@ export class SubscriptionBillingService {
       await erpKnexWrite("UserRole.RoleSubMenusTbl").whereIn("SubMenuUID", inactiveSMUIDs).update({ IsActive: 0 });
     }
 
+    await this.applyOrgModuleActions(orgUID, sectorUID, planUID);
+
     return { SectorUID: sectorUID, PlanUID: planUID, Price: Number(planMeta.Price), DurationDays: toInt(planMeta.DurationDays) };
+  }
+
+  /** Clone SectorPlanModuleActionsTbl → OrgModuleActionsTbl, then enable all for the org's Super Admin role. */
+  private async applyOrgModuleActions(orgUID: number, sectorUID: number, planUID: number): Promise<void> {
+    const templateActions = (await erpKnexRead("Billing.SectorPlanModuleActionsTbl")
+      .where({ SectorUID: sectorUID, PlanUID: planUID })
+      .select("ModuleUID", "ActionCode", "ActionLabel", "Sorting")) as Row[];
+
+    if (!templateActions.length) return;
+
+    /* Clean up existing org actions (and their role overrides) before re-inserting. */
+    const existingUIDs = (
+      await erpKnexRead("Organisation.OrgModuleActionsTbl")
+        .where({ OrgUID: orgUID })
+        .select("OrgModuleActionUID")
+    ).map((r: Row) => toInt(r.OrgModuleActionUID)) as number[];
+
+    if (existingUIDs.length > 0) {
+      await erpKnexWrite("UserRole.RoleModuleActionsTbl")
+        .whereIn("OrgModuleActionUID", existingUIDs)
+        .delete();
+      await erpKnexWrite("Organisation.OrgModuleActionsTbl")
+        .where({ OrgUID: orgUID })
+        .delete();
+    }
+
+    /* Insert org's copy of actions from the plan template. */
+    await erpKnexWrite("Organisation.OrgModuleActionsTbl").insert(
+      templateActions.map((r: Row) => ({
+        OrgUID: orgUID,
+        ModuleUID: toInt(r.ModuleUID),
+        ActionCode: String(r.ActionCode),
+        ActionLabel: String(r.ActionLabel),
+        Sorting: toInt(r.Sorting),
+      }))
+    );
+
+    /* Fetch new UIDs to wire up the Super Admin role. */
+    const orgActions = (await erpKnexRead("Organisation.OrgModuleActionsTbl")
+      .where({ OrgUID: orgUID })
+      .select("OrgModuleActionUID")) as Row[];
+
+    if (!orgActions.length) return;
+
+    /* Fetch all active roles for this org. */
+    const allRoles = (await erpKnexRead("UserRole.RolesTbl")
+      .where({ OrgUID: orgUID, IsDeleted: 0 })
+      .orderBy("RoleUID", "asc")
+      .select("RoleUID")) as Row[];
+
+    if (!allRoles.length) return;
+
+    /* Super Admin = first role created (lowest RoleUID) → all enabled.
+     * Every other role → all disabled (admin configures selectively). */
+    const superAdminRoleUID = toInt(allRoles[0].RoleUID);
+    const rows: Row[] = [];
+    for (const role of allRoles) {
+      const rUID = toInt(role.RoleUID);
+      const isEnabled = rUID === superAdminRoleUID ? 1 : 0;
+      for (const a of orgActions) {
+        rows.push({ RoleUID: rUID, OrgUID: orgUID, OrgModuleActionUID: toInt(a.OrgModuleActionUID), IsEnabled: isEnabled });
+      }
+    }
+    if (rows.length > 0) await erpKnexWrite("UserRole.RoleModuleActionsTbl").insert(rows);
   }
 
   /** Signup_model::orderHasPayment — true when a payment row already exists for the order. */

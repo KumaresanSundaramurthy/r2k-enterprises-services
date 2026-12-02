@@ -13,7 +13,7 @@ import { AcceptForm } from "../products/product-files";
 import { ClaimsRequest, sessionKeyOf } from "../session-sync/session-sync.service";
 import { RolesService } from "./roles.service";
 
-const PERMISSIONS_DESCRIPTION = "Array (or JSON) of { MainMenuUID | SubMenuUID, CanView, CanCreate, CanEdit, CanDelete, Sorting }";
+const PERMISSIONS_DESCRIPTION = "Array (or JSON) of { MainMenuUID | SubMenuUID, CanView, Sorting }";
 
 export class RoleQueryDto extends OrgContextDto {
   @ApiProperty({ type: Number }) @Allow() RoleUID?: string | number;
@@ -26,6 +26,15 @@ export class RoleIdDto extends OrgUserContextDto {
 export class RolePermissionsDto extends RoleIdDto {
   @ApiPropertyOptional({ description: PERMISSIONS_DESCRIPTION }) @Allow() MainMenus?: unknown;
   @ApiPropertyOptional({ description: PERMISSIONS_DESCRIPTION }) @Allow() SubMenus?: unknown;
+}
+
+export class RoleModuleActionsDto extends RoleIdDto {
+  @ApiPropertyOptional({ description: "Array (or JSON) of { OrgModuleActionUID, IsEnabled }" }) @Allow() ModuleActions?: unknown;
+}
+
+export class RoleModuleQueryDto extends OrgContextDto {
+  @ApiProperty({ type: Number }) @Allow() RoleUID?: string | number;
+  @ApiProperty({ type: Number }) @Allow() ModuleUID?: string | number;
 }
 
 // The role is stored with the branch the user is working in (CI3 JwtData->Org->BranchUID)
@@ -57,6 +66,12 @@ export class RolesController {
     return ciSuccess(await this.roles.getPermissions(dto.orgId, postInt(dto, "RoleUID")));
   }
 
+  @Get("getModuleActions")
+  @ApiOperation({ summary: "Actions for a specific module for a role (modal lazy-load)" })
+  async getModuleActions(@Query() dto: RoleModuleQueryDto) {
+    return ciSuccess(await this.roles.getModuleActions(dto.orgId, postInt(dto, "RoleUID"), postInt(dto, "ModuleUID")));
+  }
+
   @Post("saveRole")
   @HttpCode(HttpStatus.OK)
   @AcceptForm()
@@ -71,6 +86,14 @@ export class RolesController {
   @ApiOperation({ summary: "Save a role's permissions; refreshes the session and the org-info cache" })
   async saveRolePermissions(@Body() dto: RolePermissionsDto, @Req() req: ClaimsRequest) {
     return ciSuccess(await this.roles.savePermissions({ ...dto }, writeContext(dto, req), sessionKeyOf(req)));
+  }
+
+  @Post("saveRoleModuleActions")
+  @HttpCode(HttpStatus.OK)
+  @AcceptForm()
+  @ApiOperation({ summary: "Save a role's module-level action permissions (Actions tab)" })
+  async saveRoleModuleActions(@Body() dto: RoleModuleActionsDto, @Req() req: Request) {
+    return ciSuccess(await this.roles.saveModuleActions({ ...dto }, writeContext(dto, req)));
   }
 
   @Post("deleteRole")
