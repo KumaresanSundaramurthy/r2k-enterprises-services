@@ -126,14 +126,10 @@ export class RolesRepository extends BaseRepository {
       .where({ OrgUID: orgUID })
       .select("OrgModuleActionUID")) as Row[];
     if (!orgActions.length) return;
-    await trx("UserRole.RoleModuleActionsTbl").insert(
-      orgActions.map((r) => ({
-        RoleUID: roleUID,
-        OrgUID: orgUID,
-        OrgModuleActionUID: Number(r.OrgModuleActionUID),
-        IsEnabled: 0,
-      }))
-    );
+    await trx("UserRole.RoleModuleActionsTbl")
+      .insert(orgActions.map((r) => ({ RoleUID: roleUID, OrgUID: orgUID, OrgModuleActionUID: Number(r.OrgModuleActionUID), IsEnabled: 0 })))
+      .onConflict(["RoleUID", "OrgModuleActionUID"])
+      .ignore();
   }
 
   // saveRoleModuleActions — bulk upsert into RoleModuleActionsTbl
@@ -192,13 +188,13 @@ export class RolesRepository extends BaseRepository {
   }
 
   // saveRolePermissions — bulk upserts; sub menus are linked to the role's row for their main menu
-  async savePermissions(trx: Knex.Transaction, roleUID: number, mainMenus: PermissionInput[], subMenus: PermissionInput[], userUID: number): Promise<void> {
+  async savePermissions(trx: Knex.Transaction, roleUID: number, orgUID: number, mainMenus: PermissionInput[], subMenus: PermissionInput[], userUID: number): Promise<void> {
     const now = trx.fn.now();
     const audit = { IsActive: 1, IsDeleted: 0, UpdatedBy: userUID, UpdatedOn: now, CreatedBy: userUID, CreatedOn: now };
 
     const mainRows = mainMenus
       .filter((menu) => Number(menu.MainMenuUID) > 0)
-      .map((menu) => ({ RoleUID: roleUID, MainMenuUID: Number(menu.MainMenuUID), ...RolesRepository.flags(menu), ...audit }));
+      .map((menu) => ({ RoleUID: roleUID, OrgUID: orgUID, MainMenuUID: Number(menu.MainMenuUID), ...RolesRepository.flags(menu), ...audit }));
     if (mainRows.length > 0) {
       await trx("UserRole.RoleMainMenusTbl")
         .insert(mainRows)
@@ -226,6 +222,7 @@ export class RolesRepository extends BaseRepository {
       .filter((menu) => Number(menu.SubMenuUID) > 0)
       .map((menu) => ({
         RoleUID: roleUID,
+        OrgUID: orgUID,
         RoleMainMenuUID: roleMainMenu.get(Number(menu.SubMenuUID)) ?? 0,
         SubMenuUID: Number(menu.SubMenuUID),
         ...RolesRepository.flags(menu),

@@ -4,7 +4,7 @@ import { Request, Response } from "express";
 import { FacebookTokenLoginDto, GoogleTokenLoginDto } from "../dto/oauth.dto";
 import { LoginResult } from "../services/login.service";
 import { OAuthProvider, OAuthService } from "../services/oauth.service";
-import { appUrl } from "../utils/app-url";
+import { appUrl, apiUrl } from "../utils/app-url";
 import { getRequestMeta } from "../utils/device-info";
 import { readCookie, setRefreshCookie, setSessionCookie } from "../utils/session-cookie";
 import { AuthTokenService } from "../services/auth-token.service";
@@ -34,12 +34,26 @@ export class OAuthController {
     private readonly tokens: AuthTokenService
   ) {}
 
+  /* Errors returned by prompt=none when the user has no active Google session or needs consent. */
+  private static readonly SILENT_AUTH_ERRORS = new Set([
+    "interaction_required",
+    "login_required",
+    "account_selection_required",
+    "consent_required",
+  ]);
+
   @Get("google")
   @ApiOperation({ summary: "Start Google sign-in (browser redirect)" })
   @ApiQuery({ name: "src", required: false, description: "'signup' to show the consent screen" })
   @ApiQuery({ name: "hint", required: false, description: "Email of an account already chosen (login_hint)" })
-  googleRedirect(@Query("src") src: string | undefined, @Query("hint") hint: string | undefined, @Res() res: Response) {
-    this.startRedirect("google", res, { signup: src === "signup", hint });
+  @ApiQuery({ name: "prompt", required: false, description: "Override the Google prompt parameter" })
+  googleRedirect(
+    @Query("src") src: string | undefined,
+    @Query("hint") hint: string | undefined,
+    @Query("prompt") prompt: string | undefined,
+    @Res() res: Response
+  ) {
+    this.startRedirect("google", res, { signup: src === "signup", hint, prompt });
   }
 
   @Get("google/callback")
@@ -52,6 +66,18 @@ export class OAuthController {
     @Res() res: Response
   ) {
     if (error) {
+      /* prompt=none silent auth failed — recover hint from state and retry with account chooser */
+      if (OAuthController.SILENT_AUTH_ERRORS.has(error)) {
+        let hint = "";
+        try {
+          const nonce = readCookie(req, STATE_COOKIE);
+          ({ hint } = this.oauthService.verifyState(state, nonce));
+        } catch {}
+        res.clearCookie(STATE_COOKIE, { path: "/api/auth" });
+        const p = new URLSearchParams({ prompt: "select_account" });
+        if (hint) p.set("hint", hint);
+        return res.redirect(apiUrl(`api/auth/google?${p}`));
+      }
       return this.redirectToLogin(res, error === "access_denied" ? "Google sign-in was cancelled." : `Google returned an error: ${error}`);
     }
     await this.finishRedirect("google", code, state, req, res, (c, src) => this.oauthService.loginWithGoogleCode(c, getRequestMeta(req), src));
@@ -90,7 +116,7 @@ export class OAuthController {
     return this.withSessionCookie(res, await this.oauthService.loginWithFacebookAccessToken(dto.accessToken, getRequestMeta(req)));
   }
 
-  private startRedirect(provider: OAuthProvider, res: Response, options: { signup?: boolean; hint?: string }) {
+  private startRedirect(provider: OAuthProvider, res: Response, options: { signup?: boolean; hint?: string; prompt?: string }) {
     try {
       const { url, nonce } = this.oauthService.buildAuthorizationUrl(provider, options);
       res.cookie(STATE_COOKIE, nonce, {
@@ -124,6 +150,11 @@ export class OAuthController {
       if (result.token && result.expiresIn) {
         // Cross-domain: pass token to CI3 via URL — login/accept sets the cookie there
         const p = new URLSearchParams({ t: result.token, exp: String(result.expiresIn) });
+        if (result.googleAccount) {
+          p.set("gn", result.googleAccount.name);
+          p.set("ge", result.googleAccount.email);
+          if (result.googleAccount.picture) p.set("gp", result.googleAccount.picture);
+        }
         res.redirect(appUrl(`login/accept?${p}&next=${encodeURIComponent(path)}`));
       } else {
         res.redirect(appUrl(path));

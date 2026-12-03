@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res, UseGuards 
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { Request, Response } from "express";
 import { ErpSession } from "../decorators/erp-session.decorator";
-import { IdentifyDto, LoginDto } from "../dto/login.dto";
+import { IdentifyDto, LoginDto, SendOtpDto, VerifyOtpDto } from "../dto/login.dto";
 import { ErpSessionGuard } from "../guards/erp-session.guard";
 import { ErpSessionContext } from "../interfaces/erp-session.interface";
 import { AuthTokenService } from "../services/auth-token.service";
@@ -52,6 +52,28 @@ export class AuthController {
   })
   async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const result = await this.loginService.login(dto, getRequestMeta(req));
+    if (result.token && result.expiresIn) {
+      setSessionCookie(res, result.token, result.expiresIn);
+    }
+    if (result.refreshToken) {
+      setRefreshCookie(res, result.refreshToken, this.tokens.sessionTtlSeconds);
+    }
+    const { refreshToken: _rt, ...safeResult } = result;
+    return safeResult;
+  }
+
+  @Post("login/send-otp")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Login step 2 (OTP) — send a 6-digit OTP to the user's registered email" })
+  sendOtp(@Body() dto: SendOtpDto) {
+    return this.loginService.sendLoginOtp(dto.loginToken);
+  }
+
+  @Post("login/verify-otp")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Login step 2 (OTP) — verify the OTP and return a session" })
+  async verifyOtp(@Body() dto: VerifyOtpDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    const result = await this.loginService.verifyLoginOtp(dto.loginToken, dto.otp, getRequestMeta(req));
     if (result.token && result.expiresIn) {
       setSessionCookie(res, result.token, result.expiresIn);
     }

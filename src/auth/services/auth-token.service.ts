@@ -10,6 +10,7 @@ interface ShortLivedClaims {
   uid?: number;
   nonce?: string;
   src?: string;
+  hint?: string;
 }
 
 /**

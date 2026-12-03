@@ -18,6 +18,7 @@ import { RazorpaySubscriptionService } from "./services/razorpay-subscription.se
 import { RazorpayInvoiceService } from "./services/razorpay-invoice.service";
 import { SubscriptionCheckoutService } from "./services/subscription-checkout.service";
 import { BillingModule } from "../modules/billing/billing.module";
+import { RolesRepository } from "../modules/roles/roles.repository";
 import { CiDevToolsController } from "./controllers/ci-dev-tools.controller";
 import { CiUserLookupController } from "./controllers/ci-user-lookup.controller";
 import { EmailVerificationController } from "./controllers/email-verification.controller";
@@ -64,6 +65,7 @@ import { SubscriptionCheckService } from "./services/subscription-check.service"
     SessionDataRepository,
     OrganisationRepository,
     SubscriptionRepository,
+    RolesRepository,
     ErpSessionGuard,
   ],
   exports: [ErpSessionGuard, AuthTokenService, ErpUserRepository, SessionService, SessionDataRepository],

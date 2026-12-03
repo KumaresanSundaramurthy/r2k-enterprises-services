@@ -31,7 +31,7 @@ export class SessionDataRepository {
       .where({ "RMM.RoleUID": roleUID, "RMM.IsActive": 1, "RMM.IsDeleted": 0, "RMM.CanView": 1 })
       .orderBy("RMM.Sorting", "asc");
     // Scope to this org so shared global roles don't leak other orgs' menus
-    if (orgUID > 0) query.where("MainMenu.OrgUID", orgUID);
+    if (orgUID > 0) query.where("RMM.OrgUID", orgUID);
     return query;
   }
 
@@ -58,7 +58,7 @@ export class SessionDataRepository {
       })
       .where({ "RSM.RoleUID": roleUID, "RSM.IsActive": 1, "RSM.IsDeleted": 0, "RSM.CanView": 1 })
       .orderBy("RSM.Sorting", "asc");
-    if (orgUID > 0) query.where("Sub.OrgUID", orgUID);
+    if (orgUID > 0) query.where("RSM.OrgUID", orgUID);
     return query;
   }
 

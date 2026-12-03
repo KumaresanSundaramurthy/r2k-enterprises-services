@@ -290,6 +290,11 @@ export class PriceListsRepository extends BaseRepository {
     await this.writer()("Products.PriceListTbl").where({ PriceListUID: priceListUID, OrgUID: orgUID }).update({ IsDeleted: 1, UpdatedBy: userUID });
   }
 
+  async countActive(orgUID: number): Promise<number> {
+    const row = await this.read("Products.PriceListTbl").count({ cnt: "*" }).where({ OrgUID: orgUID, Status: 1, IsDeleted: 0 }).first();
+    return Number(row?.cnt ?? 0);
+  }
+
   // savePriceListLangRow
   async saveLangRow(priceListUID: number, langCode: string, name: string | null, description: string | null, userUID: number): Promise<void> {
     await this.writer()("Products.PriceListTbl_Lang")

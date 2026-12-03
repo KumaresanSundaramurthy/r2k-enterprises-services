@@ -1,11 +1,30 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { IsNotEmpty, IsOptional, IsString, ValidateIf } from "class-validator";
+import { IsNotEmpty, IsOptional, IsString, Length, ValidateIf } from "class-validator";
 
 export class IdentifyDto {
   @ApiProperty({ example: "jane_doe", description: "Username or email address" })
   @IsString()
   @IsNotEmpty()
   identifier!: string;
+}
+
+export class SendOtpDto {
+  @ApiProperty({ description: "loginToken from POST /api/auth/login/identify" })
+  @IsString()
+  @IsNotEmpty()
+  loginToken!: string;
+}
+
+export class VerifyOtpDto {
+  @ApiProperty({ description: "loginToken from POST /api/auth/login/identify" })
+  @IsString()
+  @IsNotEmpty()
+  loginToken!: string;
+
+  @ApiProperty({ example: "123456", description: "6-digit OTP sent to the user's email" })
+  @IsString()
+  @Length(6, 6)
+  otp!: string;
 }
 
 export class LoginDto {

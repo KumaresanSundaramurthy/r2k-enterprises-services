@@ -41,16 +41,24 @@ export class OAuthService {
   }
 
   // Returns the provider URL to redirect to, plus the nonce the controller binds to a cookie (CSRF protection).
-  buildAuthorizationUrl(provider: OAuthProvider, options: { signup?: boolean; hint?: string }): { url: string; nonce: string } {
+  buildAuthorizationUrl(provider: OAuthProvider, options: { signup?: boolean; hint?: string; prompt?: string }): { url: string; nonce: string } {
     const nonce = randomBytes(16).toString("hex");
+    const hint = (options.hint ?? "").trim();
     const state = this.tokens.signShortLived(
-      { purpose: "oauth_state", nonce, src: options.signup ? "signup" : "login" },
+      { purpose: "oauth_state", nonce, src: options.signup ? "signup" : "login", hint: hint || undefined },
       STATE_TTL_SECONDS
     );
 
     if (provider === "google") {
       const clientId = this.requireEnv("GOOGLE_CLIENT_ID", "Google");
-      const hint = (options.hint ?? "").trim();
+      /* prompt logic:
+         - explicit override wins (used by fallback to avoid loop after prompt=none failure)
+         - signup: always show consent
+         - login + hint (account card): prompt=none → silent auth, skips all Google UI
+         - login, no hint: select_account → show chooser */
+      const effectivePrompt =
+        options.prompt ??
+        (options.signup ? (hint ? "consent" : "select_account consent") : hint ? "none" : "select_account");
       const params = new URLSearchParams({
         client_id: clientId,
         redirect_uri: this.callbackUrl("google"),
@@ -58,8 +66,7 @@ export class OAuthService {
         scope: "openid email profile",
         state,
         access_type: "online",
-        // hint present = account already chosen via FedCM popup; skip the chooser
-        prompt: options.signup ? (hint ? "consent" : "select_account consent") : "select_account",
+        prompt: effectivePrompt,
       });
       if (hint) params.set("login_hint", hint);
       return { url: `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`, nonce };
@@ -76,7 +83,7 @@ export class OAuthService {
     return { url: `https://www.facebook.com/v18.0/dialog/oauth?${params.toString()}`, nonce };
   }
 
-  verifyState(state: string | undefined, cookieNonce: string | undefined): { src: string } {
+  verifyState(state: string | undefined, cookieNonce: string | undefined): { src: string; hint: string } {
     const claims = this.tokens.verifyShortLived(
       state ?? "",
       "oauth_state",
@@ -92,7 +99,7 @@ export class OAuthService {
     if (cookieNonce && claims.nonce !== cookieNonce) {
       throw new UnauthorizedException("Security check failed (state mismatch). Please try again.");
     }
-    return { src: claims.src === "signup" ? "signup" : "login" };
+    return { src: claims.src === "signup" ? "signup" : "login", hint: claims.hint ?? "" };
   }
 
   async loginWithGoogleCode(code: string, meta: RequestMeta, src = "login"): Promise<LoginResult> {
@@ -171,7 +178,12 @@ export class OAuthService {
     if (profile.email_verified !== true && profile.email_verified !== "true") {
       throw new BadRequestException("Your Google email address is not verified. Please verify it and try again.");
     }
-    return this.completeSocialLogin(profile.email, "GOOGLE", meta, src, profile);
+    const result = await this.completeSocialLogin(profile.email, "GOOGLE", meta, src, profile);
+    const given = String(profile.given_name ?? "");
+    const family = String(profile.family_name ?? "");
+    const name = `${given} ${family}`.trim() || String(profile.email);
+    result.googleAccount = { name, email: String(profile.email), picture: String(profile.picture ?? "") };
+    return result;
   }
 
   // Oauth::_completeOAuthLogin. The provider has verified the email, so the org email check is skipped.

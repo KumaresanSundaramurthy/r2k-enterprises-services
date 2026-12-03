@@ -116,6 +116,27 @@ export function emailVerificationEmail(firstName: string, verifyUrl: string, fro
   return { subject: `Verify your email address — ${fromName}`, html };
 }
 
+export function loginOtpEmail(firstName: string, otp: string): EmailContent {
+  const name = escapeHtml(firstName);
+  const body = `        <p style="margin:0 0 6px;font-size:15px;font-weight:600;color:#f1f5f9;">Hi ${name},</p>
+        <p style="margin:0 0 24px;font-size:14px;color:#94a3b8;line-height:1.7;">Your one-time password (OTP) for signing in is below. It is valid for <strong style="color:#f59e0b;">5 minutes only</strong>.</p>
+        <div style="margin:0 0 28px;text-align:center;">
+          <span style="display:inline-block;padding:14px 40px;background:linear-gradient(135deg,#2563eb,#1d4ed8);color:#ffffff;font-size:32px;font-weight:800;border-radius:12px;letter-spacing:8px;">${escapeHtml(otp)}</span>
+        </div>
+        <div style="border-top:1px solid rgba(255,255,255,0.06);padding-top:18px;">
+          <p style="margin:0;font-size:12px;color:#475569;line-height:1.6;">If you did not request this OTP, please ignore this email. Never share this code with anyone.</p>
+        </div>`;
+  return {
+    subject: "Your Login OTP — Rishika 2K Enterprises",
+    html: darkLayout(
+      "37,99,235",
+      '<span style="font-size:12px;font-weight:700;color:#ffffff;letter-spacing:1px;">&#128274;&nbsp; ONE-TIME PASSWORD</span>',
+      "linear-gradient(90deg,#2563eb,#1d4ed8)",
+      body
+    ),
+  };
+}
+
 export function subscriptionExpiryEmail(name: string, days: number, fromName: string): EmailContent {
   const dayText = days === 1 ? "1 day" : `${days} days`;
   const accent = days === 1 ? "#dc2626" : days <= 3 ? "#d97706" : "#2563eb";

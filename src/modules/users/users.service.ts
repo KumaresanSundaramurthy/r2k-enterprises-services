@@ -201,6 +201,13 @@ export class UsersService {
       await this.saveAddresses(trx, form, userUID, callerUID);
       const branchAccess = postJsonArray<{ BranchUID?: unknown; IsDefault?: unknown }>(form, "BranchAccessJson");
       if (branchAccess.length > 0) await this.repo.replaceBranchAccess(trx, orgUID, userUID, branchAccess);
+      /* Seed role module actions if not yet populated — covers legacy roles and signup-created roles */
+      if (hasLogin && roleUID) {
+        const existing = await trx("UserRole.RoleModuleActionsTbl").where({ RoleUID: roleUID }).count({ cnt: "*" }).first() as { cnt: unknown };
+        if (Number(existing?.cnt ?? 0) === 0) {
+          await this.roles.seedRoleModuleActions(trx, roleUID, orgUID);
+        }
+      }
     });
 
     let message = isCreate ? "Staff record created successfully." : "Staff record updated successfully.";

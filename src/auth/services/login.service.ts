@@ -8,6 +8,7 @@ import {
   NotFoundException,
   UnauthorizedException,
 } from "@nestjs/common";
+import { MailService } from "../../common/mail/mail.service";
 import { RedisService } from "../../common/redis/redis.service";
 import {
   hashPassword,
@@ -23,6 +24,7 @@ import { ErpUserRepository } from "../repositories/erp-user.repository";
 import { OrganisationRepository } from "../repositories/organisation.repository";
 import { SecurityRepository } from "../repositories/security.repository";
 import { RequestMeta } from "../utils/device-info";
+import { loginOtpEmail } from "../emails/auth-emails";
 import { AuthTokenService } from "./auth-token.service";
 import { SessionService } from "./session.service";
 import { SubscriptionCheck, SubscriptionCheckService } from "./subscription-check.service";
@@ -39,9 +41,12 @@ export interface LoginResult {
   changeToken?: string;
   user?: Record<string, unknown>;
   subscription?: Omit<SubscriptionCheck, "plan">;
+  googleAccount?: { name: string; email: string; picture: string };
 }
 
 const STEP_TWO_TTL_SECONDS = 300;
+const OTP_TTL_SECONDS = 300;
+const OTP_COOLDOWN_SECONDS = 60;
 const FORCED_CHANGE_TTL_SECONDS = 900;
 const PASSWORD_MAX_AGE_DAYS = 180;
 const MAX_FAILURES_PER_IP = 10;
@@ -64,7 +69,8 @@ export class LoginService {
     private readonly tokens: AuthTokenService,
     private readonly sessions: SessionService,
     private readonly subscriptions: SubscriptionCheckService,
-    private readonly organisations: OrganisationRepository
+    private readonly organisations: OrganisationRepository,
+    private readonly mail: MailService
   ) {}
 
   // Login / forgot-password page settings (CI3 Login::_getDefaultOrgLogo + getDefaultOrgSettings)
@@ -176,6 +182,58 @@ export class LoginService {
     const result = await this.completeLogin(user, "WEB", user.UserName, meta);
     await this.redis.del(ipKey);
     return result;
+  }
+
+  // Step 2 OTP: generate, store and email a 6-digit one-time password.
+  async sendLoginOtp(loginToken: string): Promise<{ message: string; cooldown: number }> {
+    const claims = this.tokens.verifyShortLived(loginToken, "login_step2", "Session expired. Please start over.");
+    const uid = claims.uid ?? 0;
+
+    const cooldownKey = this.redis.envKey(`login-otp-cooldown-${uid}`);
+    if (await this.redis.get(cooldownKey)) {
+      throw new HttpException("Please wait 60 seconds before requesting another OTP.", HttpStatus.TOO_MANY_REQUESTS);
+    }
+
+    const otp = String(100000 + Math.floor(Math.random() * 900000));
+    const otpKey = this.redis.envKey(`login-otp-${uid}`);
+    await Promise.all([
+      this.redis.set(otpKey, otp, OTP_TTL_SECONDS),
+      this.redis.set(cooldownKey, "1", OTP_COOLDOWN_SECONDS),
+    ]);
+
+    const user = await this.userRepository.findLoginUserByUID(uid);
+    if (!user) throw new NotFoundException("User not found.");
+
+    const firstName = String(user.UserFirstName ?? user.UserName ?? "");
+    const email = String(user.UserEmailAddress ?? "");
+    const { subject, html } = loginOtpEmail(firstName, otp);
+    await this.mail.send(email, firstName, subject, html).catch((err: Error) => {
+      this.logger.error(`OTP email to user ${uid} failed: ${err.message}`);
+    });
+
+    return { message: "OTP sent to your registered email.", cooldown: OTP_COOLDOWN_SECONDS };
+  }
+
+  // Step 2 OTP: verify the one-time password and complete the login.
+  async verifyLoginOtp(loginToken: string, otp: string, meta: RequestMeta): Promise<LoginResult> {
+    const claims = this.tokens.verifyShortLived(loginToken, "login_step2", "Session expired. Please start over.");
+    const uid = claims.uid ?? 0;
+
+    const otpKey = this.redis.envKey(`login-otp-${uid}`);
+    const stored = await this.redis.get(otpKey);
+    if (!stored) {
+      throw new UnauthorizedException("OTP has expired. Please request a new one.");
+    }
+    if (stored !== otp.trim()) {
+      throw new UnauthorizedException("Invalid OTP. Please check and try again.");
+    }
+
+    await this.redis.del(otpKey);
+
+    const user = await this.userRepository.findLoginUserByUID(uid);
+    if (!user) throw new NotFoundException("User not found.");
+
+    return this.completeLogin(user, "WEB_OTP", user.UserName, meta);
   }
 
   // Shared by password and social login: subscription check, session creation and next-step routing.

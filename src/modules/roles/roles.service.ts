@@ -78,7 +78,7 @@ export class RolesService {
         roleUID = await this.repo.insert({ ...data, CreatedBy: userUID, UpdatedBy: userUID }, trx);
         await this.repo.seedRoleModuleActions(trx, roleUID, orgUID);
       }
-      if (mainMenus.length > 0 || subMenus.length > 0) await this.repo.savePermissions(trx, roleUID, mainMenus, subMenus, userUID);
+      if (mainMenus.length > 0 || subMenus.length > 0) await this.repo.savePermissions(trx, roleUID, orgUID, mainMenus, subMenus, userUID);
     });
     await this.clearRoleMenuCaches(orgUID, roleUID);
     return { Message: isUpdate ? "Role updated successfully." : "Role created successfully.", UID: roleUID };
@@ -91,7 +91,7 @@ export class RolesService {
     if (!(await this.repo.find(ctx.orgUID, roleUID))) throw new CiValidationError("Role not found.");
 
     const { mainMenus, subMenus } = RolesService.postedPermissions(form);
-    await this.db.write.transaction((trx) => this.repo.savePermissions(trx, roleUID, mainMenus, subMenus, ctx.userUID));
+    await this.db.write.transaction((trx) => this.repo.savePermissions(trx, roleUID, ctx.orgUID, mainMenus, subMenus, ctx.userUID));
     await this.clearRoleMenuCaches(ctx.orgUID, roleUID);
     await this.sessionSync.refresh(sessionKey);
     await this.orgInfoCache.refresh(ctx.orgUID);

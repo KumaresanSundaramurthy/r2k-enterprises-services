@@ -1,4 +1,6 @@
 import { Injectable } from "@nestjs/common";
+import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { DatabaseService } from "../../core/database/database.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { WriteContext } from "../../core/request/write-context";
@@ -53,6 +55,8 @@ export class PriceListsService {
     private readonly db: DatabaseService,
     private readonly priceLists: PriceListsRepository,
     private readonly orgSettings: OrgSettingsService,
+    private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly text: ProductTextService,
     private readonly cache: ProductCacheService,
     private readonly audit: AuditLogService
@@ -113,6 +117,7 @@ export class PriceListsService {
     });
 
     await this.cache.refreshPriceList(ctx.orgUID, uid);
+    await this.syncHasPriceLists(ctx.orgUID);
     this.text.scheduleTamil(`price list ${uid}`, names.typed, (name, description) => this.priceLists.saveLangRow(uid, "ta", name, description, ctx.userUID));
     await this.audit.log(ctx, {
       action: isEdit ? "UPDATE" : "CREATE",
@@ -139,6 +144,7 @@ export class PriceListsService {
     const before = await this.priceLists.findForEdit(ctx.orgUID, priceListUID);
     if (!before) throw new CiValidationError("Price list not found.");
     await this.remove(ctx, priceListUID, before);
+    await this.syncHasPriceLists(ctx.orgUID);
     return { Message: "Price list deleted successfully.", ...(await this.refreshPage(dto, ctx.orgUID)) };
   }
 
@@ -153,6 +159,7 @@ export class PriceListsService {
       const before = await this.priceLists.findForEdit(ctx.orgUID, uid);
       if (before) await this.remove(ctx, uid, before);
     }
+    await this.syncHasPriceLists(ctx.orgUID);
     return { Message: `${uids.length} price list(s) deleted successfully.`, ...(await this.refreshPage(dto, ctx.orgUID)) };
   }
 
@@ -187,5 +194,13 @@ export class PriceListsService {
     const page = Math.max(1, pageNo);
     const result = await this.priceLists.listPaginated(orgUID, page, rowLimit, filter, langCode);
     return { Data: result.rows, TotalCount: result.totalCount, PageNo: page, RowLimit: rowLimit };
+  }
+
+  /* Keep the Upstash has-price-lists flag in sync after any create / delete.
+   * MY_Controller reads this on every page load — stale value affects transaction form UX. */
+  private async syncHasPriceLists(orgUID: number): Promise<void> {
+    const orgToken = (await this.orgSettings.get(orgUID)).OrgToken;
+    const count = await this.priceLists.countActive(orgUID);
+    await this.upstash.set(this.redis.orgKey("has-price-lists", orgToken), count > 0, 0);
   }
 }

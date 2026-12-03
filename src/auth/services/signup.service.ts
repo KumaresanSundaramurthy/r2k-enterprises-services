@@ -7,6 +7,7 @@ import { CiValidationError } from "../../core/response/ci-response";
 import { hashPassword, nowDateTime, toInt } from "../../common/utils/php-compat";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
 import { BillingService } from "../../modules/billing/billing.service";
+import { RolesRepository } from "../../modules/roles/roles.repository";
 import { ErpUserRepository } from "../repositories/erp-user.repository";
 import { RequestMeta } from "../utils/device-info";
 import { EmailVerificationService } from "./email-verification.service";
@@ -55,7 +56,8 @@ export class SignupService {
     private readonly login: LoginService,
     private readonly emailVerification: EmailVerificationService,
     private readonly billing: BillingService,
-    private readonly subscriptions: SubscriptionCheckService
+    private readonly subscriptions: SubscriptionCheckService,
+    private readonly rolesRepo: RolesRepository
   ) {}
 
   async doSignup(form: Form, meta: RequestMeta): Promise<LoginResult & { Message: string; IsPaidPlan: boolean }> {
@@ -265,6 +267,7 @@ export class SignupService {
       await trx("Users.UserBranchAccessTbl").insert({ UserUID: userUID, OrgUID: orgUID, BranchUID: branchUID, IsDefault: 1, IsActive: 1, CreatedBy: userUID });
 
       const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan);
+      await this.rolesRepo.seedRoleModuleActions(trx, roleUID, orgUID);
       return { orgUID, userUID, roleUID, subscription };
     });
 
@@ -512,6 +515,7 @@ export class SignupService {
       // CreatedBy / UpdatedBy now point at the new user
       const by = { CreatedBy: userUID, UpdatedBy: userUID };
       await trx("Organisation.OrganisationTbl").where({ OrgUID: orgUID }).update(by);
+      await trx("Organisation.OrgAddressTbl").where({ OrgUID: orgUID }).update(by);
       await trx("Organisation.BranchesTbl").where({ BranchUID: branchUID }).update(by);
       await trx("UserRole.RolesTbl").where({ RoleUID: roleUID }).update(by);
       await trx("Users.UserTbl").where({ UserUID: userUID }).update(by);
@@ -524,6 +528,7 @@ export class SignupService {
       await trx("Users.UserBranchAccessTbl").insert({ UserUID: userUID, OrgUID: orgUID, BranchUID: branchUID, IsDefault: 1, IsActive: 1, CreatedBy: userUID });
 
       const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan);
+      await this.rolesRepo.seedRoleModuleActions(trx, roleUID, orgUID);
       return { orgUID, userUID, roleUID, subscription };
     });
 
@@ -666,6 +671,7 @@ export class SignupService {
     for (const [sectorMMUID, mainMenuUID] of mainMenuMap) {
       const [id] = await trx("UserRole.RoleMainMenusTbl").insert({
         RoleUID: roleUID,
+        OrgUID: orgUID,
         MainMenuUID: mainMenuUID,
         Sorting: sort++,
         CanView: 1,
@@ -717,12 +723,15 @@ export class SignupService {
     for (const sub of subRows) {
       await trx("UserRole.RoleSubMenusTbl").insert({
         RoleUID: roleUID,
+        OrgUID: orgUID,
         RoleMainMenuUID: sub.roleMainMenuUID,
         SubMenuUID: sub.subMenuUID,
         Sorting: sort++,
         CanView: 1,
         IsActive: sub.isActive,
         IsDeleted: 0,
+        CreatedBy: userUID,
+        UpdatedBy: userUID,
       });
     }
   }
