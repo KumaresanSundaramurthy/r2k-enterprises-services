@@ -51,7 +51,7 @@ export class CiCheckoutController {
     const orgName = String(session?.Org?.OrgName ?? "");
     const orgEmail = String(session?.User?.EmailAddress ?? "");
 
-    const result = await this.razorpay.createOrder(toInt(dto.orgId), toInt(dto.sectorPlanUID), orgName, orgEmail);
+    const result = await this.razorpay.createOrder(toInt(dto.orgId), toInt(dto.sectorPlanUID), orgName, orgEmail, toInt(dto.userId));
     return ciSuccess(result);
   }
 

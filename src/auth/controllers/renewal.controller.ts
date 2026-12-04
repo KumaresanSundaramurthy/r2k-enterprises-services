@@ -64,7 +64,7 @@ export class RenewalController {
     const orgName  = String(org.Name ?? "");
     const orgEmail = String(org.EmailAddress ?? "");
 
-    const result = await this.razorpay.createOrder(orgUID, sectorPlanUID, orgName, orgEmail);
+    const result = await this.razorpay.createOrder(orgUID, sectorPlanUID, orgName, orgEmail, 0);
     return ciSuccess({ Error: false, ...result });
   }
 

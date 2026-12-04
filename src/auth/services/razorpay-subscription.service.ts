@@ -20,7 +20,7 @@ export interface FetchedPaymentDetails {
 
 @Injectable()
 export class RazorpaySubscriptionService {
-  async createOrder(orgUID: number, sectorPlanUID: number, orgName: string, orgEmail: string): Promise<SubscriptionOrderResult> {
+  async createOrder(orgUID: number, sectorPlanUID: number, orgName: string, orgEmail: string, userUID = 0): Promise<SubscriptionOrderResult> {
     const plan = (await erpKnexRead("Billing.SectorPlanTbl as SPT")
       .join("Billing.SubscriptionPlansTbl as SP", "SP.PlanUID", "SPT.PlanUID")
       .select("SPT.Price", "SP.PlanName", "SP.BillingCycle")
@@ -40,7 +40,16 @@ export class RazorpaySubscriptionService {
       amount: amountPaise,
       currency: "INR",
       receipt: `sub_${orgUID}_${sectorPlanUID}_${Date.now()}`,
-      notes: { type: "subscription", org_uid: String(orgUID), sector_plan_uid: String(sectorPlanUID) },
+      notes: {
+        type:            "subscription",
+        env:             process.env.CI_ENV ?? "unknown",
+        org_uid:         String(orgUID),
+        org_name:        orgName,
+        user_uid:        String(userUID),
+        sector_plan_uid: String(sectorPlanUID),
+        plan_name:       plan.PlanName,
+        billing_cycle:   plan.BillingCycle,
+      },
     });
 
     return {
