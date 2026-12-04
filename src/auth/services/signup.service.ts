@@ -266,7 +266,7 @@ export class SignupService {
       }
       await trx("Users.UserBranchAccessTbl").insert({ UserUID: userUID, OrgUID: orgUID, BranchUID: branchUID, IsDefault: 1, IsActive: 1, CreatedBy: userUID });
 
-      const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan);
+      const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan, userUID);
       await this.rolesRepo.seedRoleModuleActions(trx, roleUID, orgUID);
       return { orgUID, userUID, roleUID, subscription };
     });
@@ -528,7 +528,7 @@ export class SignupService {
 
       await trx("Users.UserBranchAccessTbl").insert({ UserUID: userUID, OrgUID: orgUID, BranchUID: branchUID, IsDefault: 1, IsActive: 1, CreatedBy: userUID });
 
-      const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan);
+      const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan, userUID);
       await this.rolesRepo.seedRoleModuleActions(trx, roleUID, orgUID);
       return { orgUID, userUID, roleUID, subscription };
     });
@@ -572,7 +572,7 @@ export class SignupService {
   }
 
   // Signup_model::_assignPlanSubscription — no plan chosen (0) or a paid plan starts as PendingPayment
-  private async assignPlanSubscription(trx: Knex.Transaction, orgUID: number, sectorPlanUID: number, plan: PlanRow | null) {
+  private async assignPlanSubscription(trx: Knex.Transaction, orgUID: number, sectorPlanUID: number, plan: PlanRow | null, userUID: number) {
     const price = plan ? Number(plan.Price ?? 0) : 0;
     const isPaid = price > 0;
     const durationDays = plan ? Math.max(1, toInt(plan.DurationDays ?? 30) || 30) : 30;
@@ -588,6 +588,7 @@ export class SignupService {
       Status: status,
       AutoRenew: 0,
       GracePeriodDays: 7,
+      UpdatedBy: userUID,
     });
 
     let orderUID = 0;
@@ -606,7 +607,7 @@ export class SignupService {
         NetAmount: isPaid ? amount(plan?.TotalAmount) : 0,
         Status: isPaid ? "Pending" : "Waived",
         IsPaid: isPaid ? 0 : 1,
-        CreatedBy: null,
+        CreatedBy: userUID,
       });
       orderUID = toInt(newOrderUID);
       await trx("Billing.OrgSubscriptionTbl").where({ OrgSubUID: orgSubUID }).update({ OrderUID: orderUID });
