@@ -59,11 +59,29 @@ export class CiDevToolsController {
          INNER JOIN Modules.MainMenusTbl mm ON mm.MainMenuUID = rmm.MainMenuUID
          WHERE mm.OrgUID = ?`);
 
+      await run("UserRole.RoleModuleActionsTbl",
+        `DELETE FROM UserRole.RoleModuleActionsTbl WHERE OrgUID = ?`);
+
+      await run("UserRole.RoleTabsTbl",
+        `DELETE FROM UserRole.RoleTabsTbl WHERE OrgUID = ?`);
+
+      await run("Modules.SectorModuleActionsTbl",
+        `DELETE FROM Modules.SectorModuleActionsTbl WHERE OrgUID = ?`);
+
+      await run("Modules.SectorTabsTbl",
+        `DELETE FROM Modules.SectorTabsTbl WHERE OrgUID = ?`);
+
       await run("Modules.SubMenusTbl",
         `DELETE FROM Modules.SubMenusTbl WHERE OrgUID = ?`);
 
       await run("Modules.MainMenusTbl",
         `DELETE FROM Modules.MainMenusTbl WHERE OrgUID = ?`);
+
+      await run("Users.UserSignaturesTbl",
+        `DELETE FROM Users.UserSignaturesTbl WHERE OrgUID = ?`);
+
+      await run("Users.UserPreferencesTbl",
+        `DELETE FROM Users.UserPreferencesTbl WHERE OrgUID = ?`);
 
       await run("Users.UserBranchAccessTbl",
         `DELETE FROM Users.UserBranchAccessTbl WHERE OrgUID = ?`);
@@ -100,11 +118,44 @@ export class CiDevToolsController {
       await run("Settings.TransactionSettingsTbl",
         `DELETE FROM Settings.TransactionSettingsTbl WHERE OrgUID = ?`);
 
+      await run("Billing.SubscriptionPaymentsTbl",
+        `DELETE sp FROM Billing.SubscriptionPaymentsTbl sp
+         INNER JOIN Billing.SubscriptionOrdersTbl so ON so.OrderUID = sp.OrderUID
+         WHERE so.OrgUID = ?`);
+
+      await run("Billing.SubscriptionInvoicesTbl",
+        `DELETE si FROM Billing.SubscriptionInvoicesTbl si
+         INNER JOIN Billing.SubscriptionOrdersTbl so ON so.OrderUID = si.OrderUID
+         WHERE so.OrgUID = ?`);
+
       await run("Billing.SubscriptionOrdersTbl",
         `DELETE FROM Billing.SubscriptionOrdersTbl WHERE OrgUID = ?`);
 
       await run("Billing.OrgSubscriptionTbl",
         `DELETE FROM Billing.OrgSubscriptionTbl WHERE OrgUID = ?`);
+
+      await run("Organisation.OrgAddressTbl",
+        `DELETE FROM Organisation.OrgAddressTbl WHERE OrgUID = ?`);
+
+      await run("Organisation.OrgBankAccountsTbl",
+        `DELETE FROM Organisation.OrgBankAccountsTbl WHERE OrgUID = ?`);
+
+      await run("Products.BarcodeConfigTbl",
+        `DELETE FROM Products.BarcodeConfigTbl WHERE OrgUID = ?`);
+
+      await run("Products.StorageTbl_Lang",
+        `DELETE sl FROM Products.StorageTbl_Lang sl
+         INNER JOIN Products.StorageTbl s ON s.StorageUID = sl.StorageUID
+         WHERE s.OrgUID = ?`);
+
+      await run("Products.StorageTbl",
+        `DELETE FROM Products.StorageTbl WHERE OrgUID = ?`);
+
+      await run("Task.TodoTbl",
+        `DELETE FROM Task.TodoTbl WHERE OrgUID = ?`);
+
+      await run("Security.UserAuditLogTbl",
+        `DELETE FROM Security.UserAuditLogTbl WHERE OrgUID = ?`);
 
       await run("Organisation.BranchesTbl",
         `DELETE FROM Organisation.BranchesTbl WHERE OrgUID = ?`);

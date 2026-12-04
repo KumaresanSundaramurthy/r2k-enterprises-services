@@ -129,7 +129,7 @@ export class SubscribeController {
           OrgSubUID: sub.OrgSubUID,
           FinancialYear: billingFy(),
           DueDate: endDate,
-          CreatedBy: null,
+          CreatedBy: userUID || null,
         });
         orderUID = newOrdUID;
         if (orderUID > 0) {
