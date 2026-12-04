@@ -105,7 +105,7 @@ export class RolesRepository extends BaseRepository {
 
   // getModuleActions — all actions for a specific module, with this role's IsEnabled status
   async moduleActionsForModule(roleUID: number, orgUID: number, moduleUID: number): Promise<Row[]> {
-    return this.read("Organisation.OrgModuleActionsTbl as OMA")
+    return this.read("Modules.SectorModuleActionsTbl as OMA")
       .select(
         "OMA.OrgModuleActionUID",
         "OMA.ActionCode",
@@ -122,7 +122,7 @@ export class RolesRepository extends BaseRepository {
 
   // seedRoleModuleActions — pre-populate RoleModuleActionsTbl for a newly created role (all disabled)
   async seedRoleModuleActions(trx: Knex.Transaction, roleUID: number, orgUID: number): Promise<void> {
-    const orgActions = (await trx("Organisation.OrgModuleActionsTbl")
+    const orgActions = (await trx("Modules.SectorModuleActionsTbl")
       .where({ OrgUID: orgUID })
       .select("OrgModuleActionUID")) as Row[];
     if (!orgActions.length) return;
@@ -162,7 +162,7 @@ export class RolesRepository extends BaseRepository {
   /* TEMP: queried per page load until role-module-actions are stored in Redis at login.
    * Delete this method (and pageActionsMap calls) when Redis migration is done. */
   async pageActionsMap(roleUID: number, orgUID: number, controllerName: string): Promise<Record<string, number>> {
-    const rows = await this.read("Organisation.OrgModuleActionsTbl as OMA")
+    const rows = await this.read("Modules.SectorModuleActionsTbl as OMA")
       .select("OMA.ActionCode", this.read.raw("COALESCE(RMA.IsEnabled, 0) AS IsEnabled"))
       .join("Modules.ModuleTbl as M", "M.ModuleUID", "OMA.ModuleUID")
       .leftJoin("UserRole.RoleModuleActionsTbl as RMA", (qb) => {

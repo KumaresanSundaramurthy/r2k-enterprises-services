@@ -182,7 +182,7 @@ export class SessionDataRepository {
   /* All module actions for every module visible to this org, with the role's IsEnabled flag.
    * Returns a map keyed by ModuleUID string → [{code, label, enabled}], stored in Redis at login. */
   async getRoleModuleActionsMap(roleUID: number, orgUID: number): Promise<Record<string, Array<{ code: string; label: string; enabled: number }>>> {
-    const rows = await erpKnexRead("Organisation.OrgModuleActionsTbl as OMA")
+    const rows = await erpKnexRead("Modules.SectorModuleActionsTbl as OMA")
       .select(
         "OMA.ModuleUID",
         "OMA.ActionCode",

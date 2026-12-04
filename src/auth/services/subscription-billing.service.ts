@@ -153,12 +153,24 @@ export class SubscriptionBillingService {
       await erpKnexWrite("UserRole.RoleSubMenusTbl").whereIn("SubMenuUID", inactiveSMUIDs).update({ IsActive: 0 });
     }
 
+    // Tabs — toggle SectorTabsTbl.IsActive based on plan's allowed modules
+    const orgTabs = (await erpKnexRead("Modules.SectorTabsTbl").where({ OrgUID: orgUID, IsDeleted: 0 }).select("SectorTabUID", "ModuleUID")) as Row[];
+    const activeTabUIDs: number[] = [];
+    const inactiveTabUIDs: number[] = [];
+    for (const tab of orgTabs) {
+      const mod = moduleOf(tab.ModuleUID);
+      if (isAllowed(mod)) activeTabUIDs.push(toInt(tab.SectorTabUID));
+      else inactiveTabUIDs.push(toInt(tab.SectorTabUID));
+    }
+    if (activeTabUIDs.length > 0) await erpKnexWrite("Modules.SectorTabsTbl").whereIn("SectorTabUID", activeTabUIDs).update({ IsActive: 1 });
+    if (inactiveTabUIDs.length > 0) await erpKnexWrite("Modules.SectorTabsTbl").whereIn("SectorTabUID", inactiveTabUIDs).update({ IsActive: 0 });
+
     await this.applyOrgModuleActions(orgUID, sectorUID, planUID);
 
     return { SectorUID: sectorUID, PlanUID: planUID, Price: Number(planMeta.Price), DurationDays: toInt(planMeta.DurationDays) };
   }
 
-  /** Clone SectorPlanModuleActionsTbl → OrgModuleActionsTbl, then enable all for the org's Super Admin role. */
+  /** Clone SectorPlanModuleActionsTbl → SectorModuleActionsTbl, then enable all for the org's Super Admin role. */
   private async applyOrgModuleActions(orgUID: number, sectorUID: number, planUID: number): Promise<void> {
     const templateActions = (await erpKnexRead("Billing.SectorPlanModuleActionsTbl")
       .where({ SectorUID: sectorUID, PlanUID: planUID })
@@ -168,7 +180,7 @@ export class SubscriptionBillingService {
 
     /* Clean up existing org actions (and their role overrides) before re-inserting. */
     const existingUIDs = (
-      await erpKnexRead("Organisation.OrgModuleActionsTbl")
+      await erpKnexRead("Modules.SectorModuleActionsTbl")
         .where({ OrgUID: orgUID })
         .select("OrgModuleActionUID")
     ).map((r: Row) => toInt(r.OrgModuleActionUID)) as number[];
@@ -177,13 +189,13 @@ export class SubscriptionBillingService {
       await erpKnexWrite("UserRole.RoleModuleActionsTbl")
         .whereIn("OrgModuleActionUID", existingUIDs)
         .delete();
-      await erpKnexWrite("Organisation.OrgModuleActionsTbl")
+      await erpKnexWrite("Modules.SectorModuleActionsTbl")
         .where({ OrgUID: orgUID })
         .delete();
     }
 
     /* Insert org's copy of actions from the plan template. */
-    await erpKnexWrite("Organisation.OrgModuleActionsTbl").insert(
+    await erpKnexWrite("Modules.SectorModuleActionsTbl").insert(
       templateActions.map((r: Row) => ({
         OrgUID: orgUID,
         ModuleUID: toInt(r.ModuleUID),
@@ -194,7 +206,7 @@ export class SubscriptionBillingService {
     );
 
     /* Fetch new UIDs to wire up the Super Admin role. */
-    const orgActions = (await erpKnexRead("Organisation.OrgModuleActionsTbl")
+    const orgActions = (await erpKnexRead("Modules.SectorModuleActionsTbl")
       .where({ OrgUID: orgUID })
       .select("OrgModuleActionUID")) as Row[];
 
