@@ -178,21 +178,15 @@ export class SubscriptionBillingService {
 
     if (!templateActions.length) return;
 
-    /* Clean up existing org actions (and their role overrides) before re-inserting. */
-    const existingUIDs = (
-      await erpKnexRead("Modules.SectorModuleActionsTbl")
-        .where({ OrgUID: orgUID })
-        .select("OrgModuleActionUID")
-    ).map((r: Row) => toInt(r.OrgModuleActionUID)) as number[];
-
-    if (existingUIDs.length > 0) {
-      await erpKnexWrite("UserRole.RoleModuleActionsTbl")
-        .whereIn("OrgModuleActionUID", existingUIDs)
-        .delete();
-      await erpKnexWrite("Modules.SectorModuleActionsTbl")
-        .where({ OrgUID: orgUID })
-        .delete();
-    }
+    /* Clean up existing org actions (and their role overrides) before re-inserting.
+       Uses a subquery DELETE so it never depends on the read replica for the existence check. */
+    await erpKnexWrite.raw(
+      `DELETE rma FROM UserRole.RoleModuleActionsTbl rma
+       INNER JOIN Modules.SectorModuleActionsTbl sma ON sma.OrgModuleActionUID = rma.OrgModuleActionUID
+       WHERE sma.OrgUID = ?`,
+      [orgUID]
+    );
+    await erpKnexWrite("Modules.SectorModuleActionsTbl").where({ OrgUID: orgUID }).delete();
 
     /* Insert org's copy of actions from the plan template. */
     await erpKnexWrite("Modules.SectorModuleActionsTbl").insert(
@@ -206,7 +200,7 @@ export class SubscriptionBillingService {
     );
 
     /* Fetch new UIDs to wire up the Super Admin role. */
-    const orgActions = (await erpKnexRead("Modules.SectorModuleActionsTbl")
+    const orgActions = (await erpKnexWrite("Modules.SectorModuleActionsTbl")
       .where({ OrgUID: orgUID })
       .select("OrgModuleActionUID")) as Row[];
 
