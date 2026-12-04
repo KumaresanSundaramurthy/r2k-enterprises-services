@@ -62,6 +62,7 @@ export class CiCheckoutController {
     const result = await this.checkout.confirmPayment({
       orgUID: toInt(dto.orgId),
       sectorPlanUID: toInt(dto.sectorPlanUID),
+      userUID: toInt(dto.userId),
       token: dto.token ?? "",
       razorpayOrderId: dto.razorpayOrderId ?? "",
       razorpayPaymentId: dto.razorpayPaymentId ?? "",

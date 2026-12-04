@@ -16,6 +16,7 @@ type Row = Record<string, unknown>;
 export interface CheckoutConfirmParams {
   orgUID: number;
   sectorPlanUID: number;
+  userUID: number;
   token: string;
   razorpayOrderId: string;
   razorpayPaymentId: string;
@@ -38,7 +39,7 @@ export class SubscriptionCheckoutService {
   ) {}
 
   /** Signup flow: create or update the pending SubscriptionOrdersTbl row before the payment page renders. */
-  async createPendingOrder(orgUID: number, sectorPlanUID: number): Promise<void> {
+  async createPendingOrder(orgUID: number, sectorPlanUID: number, createdBy = 0): Promise<void> {
     const plan = await this.billingOps.getSectorPlan(sectorPlanUID);
     if (!plan || Number(plan.Price) <= 0) throw new Error("Plan not found or zero price.");
 
@@ -67,7 +68,7 @@ export class SubscriptionCheckoutService {
         OrgUID: orgUID,
         OrgSubUID: orgSubUID,
         FinancialYear: billingFy("long"),
-        CreatedBy: null,
+        CreatedBy: createdBy,
       });
       if (newOrderUID > 0 && orgSubUID) {
         await erpKnexWrite("Billing.OrgSubscriptionTbl").where({ OrgSubUID: orgSubUID }).update({ OrderUID: newOrderUID });
@@ -76,7 +77,7 @@ export class SubscriptionCheckoutService {
   }
 
   async confirmPayment(params: CheckoutConfirmParams): Promise<CheckoutConfirmResult> {
-    const { orgUID, sectorPlanUID, token, razorpayOrderId, razorpayPaymentId, razorpaySignature, req } = params;
+    const { orgUID, sectorPlanUID, userUID, token, razorpayOrderId, razorpayPaymentId, razorpaySignature, req } = params;
 
     if (!this.razorpay.verifySignature(razorpayOrderId, razorpayPaymentId, razorpaySignature)) {
       throw new CiValidationError("Payment verification failed. Contact support if amount was deducted.");
@@ -134,7 +135,7 @@ export class SubscriptionCheckoutService {
           OrgUID: orgUID, SectorPlanUID: sectorPlanUID, OrgSubUID: orgSubUID,
           RenewalType: "New", DueDate: endDate,
           Amount: Number(plan.TaxableAmount), DiscountAmount: 0.0, TaxAmount: Number(plan.TaxAmount), NetAmount: Number(plan.TotalAmount),
-          FinancialYear: billingFy("long"), Status: "Paid", IsPaid: 1, PaidOn: now, PaymentMode: paymentMode, CreatedBy: null,
+          FinancialYear: billingFy("long"), Status: "Paid", IsPaid: 1, PaidOn: now, PaymentMode: paymentMode, CreatedBy: userUID,
         });
         resolvedOrderUID = newUID;
         if (resolvedOrderUID > 0) {
@@ -151,7 +152,7 @@ export class SubscriptionCheckoutService {
         OrgUID: orgUID, SectorPlanUID: sectorPlanUID, OrgSubUID: orgSubUID,
         RenewalType: "Renewal", DueDate: endDate,
         Amount: Number(plan.TaxableAmount), DiscountAmount: 0.0, TaxAmount: Number(plan.TaxAmount), NetAmount: Number(plan.TotalAmount),
-        FinancialYear: billingFy("long"), Status: "Paid", IsPaid: 1, PaidOn: now, PaymentMode: paymentMode, CreatedBy: null,
+        FinancialYear: billingFy("long"), Status: "Paid", IsPaid: 1, PaidOn: now, PaymentMode: paymentMode, CreatedBy: userUID,
       });
       resolvedOrderUID = newUID;
       await erpKnexWrite("Billing.OrgSubscriptionTbl").where({ OrgSubUID: orgSubUID }).update({ OrderUID: resolvedOrderUID });
@@ -162,7 +163,7 @@ export class SubscriptionCheckoutService {
         OrgUID: orgUID, SectorPlanUID: sectorPlanUID, OrgSubUID: orgSubUID,
         RenewalType: "Upgrade", DueDate: now,
         Amount: Number(plan.TaxableAmount), DiscountAmount: 0.0, TaxAmount: Number(plan.TaxAmount), NetAmount: Number(plan.TotalAmount),
-        FinancialYear: billingFy("long"), Status: "Paid", IsPaid: 1, PaidOn: now, PaymentMode: paymentMode, CreatedBy: null,
+        FinancialYear: billingFy("long"), Status: "Paid", IsPaid: 1, PaidOn: now, PaymentMode: paymentMode, CreatedBy: userUID,
       });
       resolvedOrderUID = newUID;
       await erpKnexWrite("Billing.OrgSubscriptionTbl").where({ OrgSubUID: orgSubUID }).update({ OrderUID: resolvedOrderUID });

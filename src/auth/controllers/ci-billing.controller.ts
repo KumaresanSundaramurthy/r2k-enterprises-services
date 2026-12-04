@@ -55,6 +55,7 @@ class ActivateScheduledPlanDto {
 class CreatePendingOrderDto {
   @Allow() orgUID!: number;
   @Allow() sectorPlanUID!: number;
+  @Allow() userUID!: number;
 }
 
 /**
@@ -146,7 +147,7 @@ export class CiBillingController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Signup flow: create or update the pending SubscriptionOrdersTbl row before the checkout page renders" })
   async createPendingOrder(@Body() dto: CreatePendingOrderDto) {
-    await this.checkout.createPendingOrder(Number(dto.orgUID), Number(dto.sectorPlanUID));
+    await this.checkout.createPendingOrder(Number(dto.orgUID), Number(dto.sectorPlanUID), Number(dto.userUID ?? 0));
     return ciSuccess({ ok: true });
   }
 
