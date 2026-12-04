@@ -206,6 +206,7 @@ export class UsersService {
         const existing = await trx("UserRole.RoleModuleActionsTbl").where({ RoleUID: roleUID }).count({ cnt: "*" }).first() as { cnt: unknown };
         if (Number(existing?.cnt ?? 0) === 0) {
           await this.roles.seedRoleModuleActions(trx, roleUID, orgUID);
+          await this.roles.seedRoleTabs(trx, roleUID, orgUID);
         }
       }
     });

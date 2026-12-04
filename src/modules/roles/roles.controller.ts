@@ -32,6 +32,10 @@ export class RoleModuleActionsDto extends RoleIdDto {
   @ApiPropertyOptional({ description: "Array (or JSON) of { OrgModuleActionUID, IsEnabled }" }) @Allow() ModuleActions?: unknown;
 }
 
+export class RoleTabsDto extends RoleIdDto {
+  @ApiPropertyOptional({ description: "Array (or JSON) of { ModuleUID, CanView }" }) @Allow() Tabs?: unknown;
+}
+
 export class RoleModuleQueryDto extends OrgContextDto {
   @ApiProperty({ type: Number }) @Allow() RoleUID?: string | number;
   @ApiProperty({ type: Number }) @Allow() ModuleUID?: string | number;
@@ -94,6 +98,20 @@ export class RolesController {
   @ApiOperation({ summary: "Save a role's module-level action permissions (Actions tab)" })
   async saveRoleModuleActions(@Body() dto: RoleModuleActionsDto, @Req() req: Request) {
     return ciSuccess(await this.roles.saveModuleActions({ ...dto }, writeContext(dto, req)));
+  }
+
+  @Get("getRoleTabs")
+  @ApiOperation({ summary: "Tab visibility for a module for a role (Tabs modal lazy-load)" })
+  async getRoleTabs(@Query() dto: RoleModuleQueryDto) {
+    return ciSuccess(await this.roles.getRoleTabs(dto.orgId, postInt(dto, "RoleUID"), postInt(dto, "ModuleUID")));
+  }
+
+  @Post("saveRoleTabs")
+  @HttpCode(HttpStatus.OK)
+  @AcceptForm()
+  @ApiOperation({ summary: "Save a role's tab visibility per module" })
+  async saveRoleTabs(@Body() dto: RoleTabsDto, @Req() req: Request) {
+    return ciSuccess(await this.roles.saveRoleTabs({ ...dto }, writeContext(dto, req)));
   }
 
   @Post("deleteRole")

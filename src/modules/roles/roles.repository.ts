@@ -19,6 +19,12 @@ export interface ModuleActionInput {
   IsEnabled?: number | string;
 }
 
+// One tab row posted from the Tabs modal
+export interface TabInput {
+  ModuleUID?: number | string;
+  CanView?: number | string;
+}
+
 const ROLES = "UserRole.RolesTbl";
 const flag = (value: unknown) => (Number(value ?? 0) ? 1 : 0);
 
@@ -60,9 +66,9 @@ export class RolesRepository extends BaseRepository {
     return row ?? null;
   }
 
-  // getAllMenusForMatrix — the organisation's main menus and sub menus
+  // getAllMenusForMatrix — the organisation's main menus and sub menus, with HasTabs flag per sub menu
   async menusForMatrix(orgUID: number): Promise<{ main: Row[]; sub: Row[] }> {
-    const [main, sub] = await Promise.all([
+    const [main, sub, tabParentRows] = await Promise.all([
       this.read("Modules.MainMenusTbl as MM")
         .select(
           "MM.MainMenuUID", "MM.Name", "MM.Icon", "MM.Sorting",
@@ -70,7 +76,9 @@ export class RolesRepository extends BaseRepository {
           this.read.raw("COALESCE(M.ModuleUID, 0) AS ModuleUID"),
           this.read.raw("COALESCE(M.DisplayName, MM.Name) AS ModuleName")
         )
-        .leftJoin("Modules.ModuleTbl as M", "M.ControllerName", "MM.DirectUrl")
+        .leftJoin("Modules.ModuleTbl as M", function () {
+          this.on("M.ControllerName", "=", "MM.DirectUrl").andOnNull("M.ParentModuleUID");
+        })
         .where({ "MM.OrgUID": orgUID, "MM.IsDeleted": 0, "MM.IsActive": 1 })
         .orderBy("MM.Sorting", "asc"),
       this.read("Modules.SubMenusTbl as SM")
@@ -80,14 +88,26 @@ export class RolesRepository extends BaseRepository {
           this.read.raw("COALESCE(M.ModuleUID, 0) AS ModuleUID"),
           this.read.raw("COALESCE(M.DisplayName, SM.Name) AS ModuleName")
         )
-        .leftJoin("Modules.ModuleTbl as M", "M.ControllerName", "SM.UrlPath")
+        .leftJoin("Modules.ModuleTbl as M", function () {
+          this.on("M.ControllerName", "=", "SM.UrlPath").andOnNull("M.ParentModuleUID");
+        })
         .where({ "SM.OrgUID": orgUID, "SM.IsDeleted": 0, "SM.IsActive": 1 })
         .orderBy([
           { column: "SM.MainMenuUID", order: "asc" },
           { column: "SM.Sorting", order: "asc" },
         ]),
+      // Which parent ModuleUIDs have plan-active tabs for this org?
+      this.read("Modules.SectorTabsTbl as ST")
+        .select("M.ParentModuleUID")
+        .join("Modules.ModuleTbl as M", "M.ModuleUID", "ST.ModuleUID")
+        .where({ "ST.OrgUID": orgUID, "ST.IsActive": 1, "ST.IsDeleted": 0 })
+        .whereNotNull("M.ParentModuleUID")
+        .distinct(),
     ]);
-    return { main, sub };
+    const tabParentSet = new Set((tabParentRows as Row[]).map((r) => Number(r.ParentModuleUID)));
+    const markedMain = (main as Row[]).map((m) => ({ ...m, HasTabs: tabParentSet.has(Number(m.ModuleUID)) ? 1 : 0 }));
+    const markedSub  = (sub as Row[]).map((s) => ({ ...s, HasTabs: tabParentSet.has(Number(s.ModuleUID)) ? 1 : 0 }));
+    return { main: markedMain, sub: markedSub };
   }
 
   // getRolePermissions
@@ -120,6 +140,25 @@ export class RolesRepository extends BaseRepository {
       .orderBy([{ column: "OMA.Sorting", order: "asc" }, { column: "OMA.ActionCode", order: "asc" }]);
   }
 
+  // tabsForModule — plan-active tabs for a module with this role's CanView status (Tabs modal lazy-load)
+  async tabsForModule(roleUID: number, orgUID: number, moduleUID: number): Promise<Row[]> {
+    return this.read("Modules.SectorTabsTbl as ST")
+      .select(
+        "M.ModuleUID",
+        "M.TabKey",
+        this.read.raw("COALESCE(M.DisplayName, M.Name) AS TabName"),
+        this.read.raw("COALESCE(RT.CanView, 1) AS CanView")
+      )
+      .join("Modules.ModuleTbl as M", "M.ModuleUID", "ST.ModuleUID")
+      .leftJoin("UserRole.RoleTabsTbl as RT", (qb) => {
+        qb.on("RT.ModuleUID", "=", "ST.ModuleUID")
+          .andOnVal("RT.RoleUID", "=", roleUID as never);
+      })
+      .where({ "ST.OrgUID": orgUID, "ST.IsActive": 1, "ST.IsDeleted": 0, "M.ParentModuleUID": moduleUID })
+      .whereNotNull("M.TabKey")
+      .orderBy([{ column: "M.Sorting", order: "asc" }, { column: "M.ModuleUID", order: "asc" }]);
+  }
+
   // seedRoleModuleActions — pre-populate RoleModuleActionsTbl for a newly created role (all disabled)
   async seedRoleModuleActions(trx: Knex.Transaction, roleUID: number, orgUID: number): Promise<void> {
     const orgActions = (await trx("Modules.SectorModuleActionsTbl")
@@ -130,6 +169,45 @@ export class RolesRepository extends BaseRepository {
       .insert(orgActions.map((r) => ({ RoleUID: roleUID, OrgUID: orgUID, OrgModuleActionUID: Number(r.OrgModuleActionUID), IsEnabled: 0 })))
       .onConflict(["RoleUID", "OrgModuleActionUID"])
       .ignore();
+  }
+
+  // seedRoleTabs — pre-populate RoleTabsTbl for a newly created role (CanView=1 for plan-active tabs)
+  async seedRoleTabs(trx: Knex.Transaction, roleUID: number, orgUID: number): Promise<void> {
+    const tabs = (await trx("Modules.SectorTabsTbl")
+      .where({ OrgUID: orgUID, IsActive: 1, IsDeleted: 0 })
+      .select("ModuleUID")) as Row[];
+    if (!tabs.length) return;
+    await trx("UserRole.RoleTabsTbl")
+      .insert(tabs.map((r) => ({ RoleUID: roleUID, OrgUID: orgUID, ModuleUID: Number(r.ModuleUID), CanView: 1 })))
+      .onConflict(["RoleUID", "ModuleUID"])
+      .ignore();
+  }
+
+  // saveRoleTabs — bulk upsert into RoleTabsTbl
+  async saveTabs(trx: Knex.Transaction, roleUID: number, orgUID: number, tabs: TabInput[], userUID: number): Promise<void> {
+    if (!tabs.length) return;
+    const now = trx.fn.now();
+    const rows = tabs
+      .filter((t) => Number(t.ModuleUID) > 0)
+      .map((t) => ({
+        RoleUID: roleUID,
+        OrgUID: orgUID,
+        ModuleUID: Number(t.ModuleUID),
+        CanView: Number(t.CanView ?? 0) ? 1 : 0,
+        UpdatedBy: userUID,
+        UpdatedOn: now,
+        CreatedBy: userUID,
+        CreatedOn: now,
+      }));
+    if (!rows.length) return;
+    await trx("UserRole.RoleTabsTbl")
+      .insert(rows)
+      .onConflict(["RoleUID", "ModuleUID"])
+      .merge({
+        CanView: trx.raw("VALUES(CanView)"),
+        UpdatedBy: trx.raw("VALUES(UpdatedBy)"),
+        UpdatedOn: trx.raw("VALUES(UpdatedOn)"),
+      });
   }
 
   // saveRoleModuleActions — bulk upsert into RoleModuleActionsTbl

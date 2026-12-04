@@ -16,7 +16,6 @@ interface BuiltSession {
   menus: DbRow[];
   subMenus: DbRow[];
   modules: DbRow[];
-  permissions: Record<string, { CanView: number }>;
 }
 
 export interface CreatedSession {
@@ -31,7 +30,7 @@ export interface RefreshedTokens {
   refreshToken: string;
 }
 
-const USER_CACHE_TYPES = ["menus", "submenus", "modules", "permissions", "settings", "userinfo"];
+const USER_CACHE_TYPES = ["menus", "submenus", "modules", "settings", "userinfo"];
 
 /**
  * Builds and stores ERP sessions in the same Redis layout as CI3 (Login_model + Redisservice),
@@ -111,6 +110,7 @@ export class SessionService {
       this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
       this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
       this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken),
+      this.redis.orgKey(`role-tabs-${roleUID}`, orgToken),
       this.redis.globalKey("global-modules")
     );
 
@@ -180,7 +180,8 @@ export class SessionService {
         await this.redis.del(
           this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
           this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
-          this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken)
+          this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken),
+          this.redis.orgKey(`role-tabs-${roleUID}`, orgToken)
         );
       }
       await this.redis.del(
@@ -206,7 +207,6 @@ export class SessionService {
       { key: "menus",       value: built.menus },
       { key: "submenus",    value: built.subMenus },
       { key: "modules",     value: built.modules },
-      { key: "permissions", value: built.permissions },
       { key: "userinfo",    value: userInfo },
     ];
     // allSettled so a single Redis failure does not block the remaining writes or fail login.
@@ -257,16 +257,14 @@ export class SessionService {
             return {} as Record<string, never[]>;
           })
         ),
+        // Warm role-tabs cache; Products page (and future tab pages) read it to show/hide tabs.
+        this.cached(this.redis.orgKey(`role-tabs-${roleUID}`, orgToken), ttl, () =>
+          this.sessionData.getRoleTabsMap(roleUID, orgUID).catch((err: Error) => {
+            this.logger.error(`getRoleTabsMap failed: ${err.message}`);
+            return {} as Record<string, Record<string, number>>;
+          })
+        ),
       ]);
-
-    const permissions: BuiltSession["permissions"] = {};
-    for (const subMenu of subMenus) {
-      if (subMenu.ControllerName) {
-        permissions[subMenu.ControllerName] = {
-          CanView: toInt(subMenu.CanView),
-        };
-      }
-    }
 
     const payload: ErpSessionPayload = {
       User: {
@@ -305,7 +303,6 @@ export class SessionService {
         OrgTimezone: orgTimezone ?? "UTC",
         AccessibleBranches: branches,
       },
-      Permissions: permissions,
       GenSettings: genSettings,
       ProdSettings: prodSettings ?? {},
       TransSettings: transSettings,
@@ -318,7 +315,7 @@ export class SessionService {
       await this.upstash.set(this.redis.orgKey("has-price-lists", orgToken), priceListCount > 0, 0);
     }
 
-    return { payload, menus, subMenus, modules, permissions };
+    return { payload, menus, subMenus, modules };
   }
 
   private async cached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {

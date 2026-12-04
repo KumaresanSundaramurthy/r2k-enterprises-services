@@ -179,6 +179,35 @@ export class SessionDataRepository {
     return Number(row?.cnt ?? 0);
   }
 
+  /* Tab visibility for every page — keyed by ParentModuleUID → { tabKey: 1|0 }.
+   * Visible only when SectorTabsTbl.IsActive=1 AND RoleTabsTbl.CanView=1. Stored in Redis at login. */
+  async getRoleTabsMap(roleUID: number, orgUID: number): Promise<Record<string, Record<string, number>>> {
+    const rows = await erpKnexRead("Modules.SectorTabsTbl as ST")
+      .select(
+        "M.ParentModuleUID",
+        "M.TabKey",
+        erpKnexRead.raw("CASE WHEN ST.IsActive = 1 AND COALESCE(RT.CanView, 1) = 1 THEN 1 ELSE 0 END AS Visible")
+      )
+      .join("Modules.ModuleTbl as M", "M.ModuleUID", "ST.ModuleUID")
+      .leftJoin("UserRole.RoleTabsTbl as RT", (qb) => {
+        qb.on("RT.ModuleUID", "=", "ST.ModuleUID")
+          .andOnVal("RT.RoleUID", "=", roleUID as never)
+          .andOnVal("RT.OrgUID", "=", orgUID as never);
+      })
+      .where({ "ST.OrgUID": orgUID, "ST.IsDeleted": 0 })
+      .whereNotNull("M.ParentModuleUID")
+      .whereNotNull("M.TabKey");
+
+    /* Build: { "4": { "items": 1, "groups": 0, ... } } */
+    const map: Record<string, Record<string, number>> = {};
+    for (const row of rows) {
+      const pageKey = String(row.ParentModuleUID);
+      if (!map[pageKey]) map[pageKey] = {};
+      map[pageKey][String(row.TabKey)] = Number(row.Visible);
+    }
+    return map;
+  }
+
   /* All module actions for every module visible to this org, with the role's IsEnabled flag.
    * Returns a map keyed by ModuleUID string → [{code, label, enabled}], stored in Redis at login. */
   async getRoleModuleActionsMap(roleUID: number, orgUID: number): Promise<Record<string, Array<{ code: string; label: string; enabled: number }>>> {

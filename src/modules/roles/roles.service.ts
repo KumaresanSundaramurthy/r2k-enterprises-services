@@ -7,7 +7,7 @@ import { CiValidationError } from "../../core/response/ci-response";
 import { postInt, postJsonArray } from "../../core/utils/form-values";
 import { OrgInfoCacheService } from "../../libraries/org-info-cache/org-info-cache.service";
 import { SessionSyncService } from "../session-sync/session-sync.service";
-import { ModuleActionInput, PermissionInput, RolesRepository } from "./roles.repository";
+import { ModuleActionInput, PermissionInput, RolesRepository, TabInput } from "./roles.repository";
 
 type Form = Record<string, unknown>;
 
@@ -77,6 +77,7 @@ export class RolesService {
         // UpdatedBy has no default in RolesTbl (CI3's insert leaves it out and fails)
         roleUID = await this.repo.insert({ ...data, CreatedBy: userUID, UpdatedBy: userUID }, trx);
         await this.repo.seedRoleModuleActions(trx, roleUID, orgUID);
+        await this.repo.seedRoleTabs(trx, roleUID, orgUID);
       }
       if (mainMenus.length > 0 || subMenus.length > 0) await this.repo.savePermissions(trx, roleUID, orgUID, mainMenus, subMenus, userUID);
     });
@@ -96,6 +97,26 @@ export class RolesService {
     await this.sessionSync.refresh(sessionKey);
     await this.orgInfoCache.refresh(ctx.orgUID);
     return { Message: "Permissions saved successfully." };
+  }
+
+  // getRoleTabs — plan-active tabs for a module with this role's CanView status (Tabs modal lazy-load)
+  async getRoleTabs(orgUID: number, roleUID: number, moduleUID: number) {
+    if (!roleUID) throw new CiValidationError("RoleUID is required.");
+    if (!moduleUID) throw new CiValidationError("ModuleUID is required.");
+    const tabs = await this.repo.tabsForModule(roleUID, orgUID, moduleUID);
+    return { Data: tabs };
+  }
+
+  // saveRoleTabs — saves tab CanView toggles for a role, then busts its tabs cache
+  async saveRoleTabs(form: Form, ctx: WriteContext) {
+    const roleUID = postInt(form, "RoleUID");
+    if (!roleUID) throw new CiValidationError("RoleUID is required.");
+    if (!(await this.repo.find(ctx.orgUID, roleUID))) throw new CiValidationError("Role not found.");
+    const tabs = postJsonArray<TabInput>(form, "Tabs");
+    await this.db.write.transaction((trx) => this.repo.saveTabs(trx, roleUID, ctx.orgUID, tabs, ctx.userUID));
+    const orgToken = (await this.orgSettings.get(ctx.orgUID)).OrgToken;
+    await this.redis.del(this.redis.orgKey(`role-tabs-${roleUID}`, orgToken));
+    return { Message: "Tab permissions saved." };
   }
 
   // saveRoleModuleActions — saves action toggles for a role, then busts its actions cache
@@ -131,7 +152,8 @@ export class RolesService {
     await this.redis.del(
       this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
       this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
-      this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken)
+      this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken),
+      this.redis.orgKey(`role-tabs-${roleUID}`, orgToken)
     );
   }
 
