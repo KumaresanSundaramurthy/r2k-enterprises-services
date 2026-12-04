@@ -52,7 +52,11 @@ export class TelegramNotifier {
 
     const lines = ["\u{1F6A8} <b>ERROR</b>", `<b>${esc(title)}</b>`, ""];
     if (error) {
-      lines.push(`\u{1F4CB} <b>Message:</b> ${esc(error.message)}`);
+      /* MySQL/Knex errors embed the full SQL in message; sqlMessage has just the DB error. */
+      const knex = error as unknown as Record<string, unknown>;
+      const dbMsg = knex.sqlMessage as string | undefined;
+      const displayMsg = dbMsg ? `${dbMsg}\n\n<i>SQL:</i> ${(knex.sql as string | undefined)?.slice(0, 300) ?? error.message.slice(0, 300)}` : error.message.slice(0, 800);
+      lines.push(`\u{1F4CB} <b>Message:</b> ${esc(displayMsg)}`);
       const source = sourceOf(error);
       if (source) lines.push(`\u{1F4CD} <b>File:</b> <code>${esc(source)}</code>`);
     }

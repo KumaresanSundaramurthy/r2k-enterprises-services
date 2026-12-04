@@ -306,7 +306,7 @@ export class BillingPlanService {
     const paidAmount = paymentData.amount > 0 ? paymentData.amount : Number(plan.Price);
 
     /* 3. Apply menu activation / deactivation */
-    await this.billingOps.applyPlanMenuFilter(orgUID, newSectorPlanUID);
+    await this.billingOps.applyPlanMenuFilter(orgUID, newSectorPlanUID, userUID);
 
     /* 4. Update OrgSubscriptionTbl */
     await erpKnexWrite.raw(
@@ -576,7 +576,7 @@ export class BillingPlanService {
     });
 
     /* 5. Apply menu/module filter — outside transaction (touches cache + multiple DB tables) */
-    await this.billingOps.applyPlanMenuFilter(orgUID, newSectorPlanUID).catch((err: unknown) =>
+    await this.billingOps.applyPlanMenuFilter(orgUID, newSectorPlanUID, createdBy).catch((err: unknown) =>
       TelegramNotifier.error("BillingPlanService::activateScheduledPlan applyPlanMenuFilter", err, { orgUID, scheduledChangeUID })
     );
 

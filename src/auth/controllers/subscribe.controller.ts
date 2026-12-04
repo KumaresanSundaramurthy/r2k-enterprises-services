@@ -151,7 +151,7 @@ export class SubscribeController {
     /* 4. Free plan: apply menu filter, refresh menu cache, create invoice, clean up order pointer */
     let redirect: string | null = null;
     if (!isPaid) {
-      await this.billingOps.applyPlanMenuFilter(orgUID, newPlanUID);
+      await this.billingOps.applyPlanMenuFilter(orgUID, newPlanUID, userUID);
 
       if (sessionKey) {
         const authHeader = (req.headers.authorization ?? "").replace(/^(bearer\s+)+/i, "").trim();

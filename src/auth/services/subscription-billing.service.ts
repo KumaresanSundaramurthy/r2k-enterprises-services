@@ -85,7 +85,7 @@ export class SubscriptionBillingService {
   }
 
   /** Signup_model::applyPlanMenuFilter — batch-update IsActive on all 4 menu tables based on the plan's allowed modules. */
-  async applyPlanMenuFilter(orgUID: number, sectorPlanUID: number): Promise<{ SectorUID: number; PlanUID: number; Price: number; DurationDays: number }> {
+  async applyPlanMenuFilter(orgUID: number, sectorPlanUID: number, createdBy = 0): Promise<{ SectorUID: number; PlanUID: number; Price: number; DurationDays: number }> {
     const planMeta = (await erpKnexRead("Billing.SectorPlanTbl")
       .where({ SectorPlanUID: sectorPlanUID, IsActive: 1 })
       .select("SectorUID", "PlanUID", "Price", "DurationDays")
@@ -165,13 +165,13 @@ export class SubscriptionBillingService {
     if (activeTabUIDs.length > 0) await erpKnexWrite("Modules.SectorTabsTbl").whereIn("SectorTabUID", activeTabUIDs).update({ IsActive: 1 });
     if (inactiveTabUIDs.length > 0) await erpKnexWrite("Modules.SectorTabsTbl").whereIn("SectorTabUID", inactiveTabUIDs).update({ IsActive: 0 });
 
-    await this.applyOrgModuleActions(orgUID, sectorUID, planUID);
+    await this.applyOrgModuleActions(orgUID, sectorUID, planUID, createdBy);
 
     return { SectorUID: sectorUID, PlanUID: planUID, Price: Number(planMeta.Price), DurationDays: toInt(planMeta.DurationDays) };
   }
 
   /** Clone SectorPlanModuleActionsTbl → SectorModuleActionsTbl, then enable all for the org's Super Admin role. */
-  private async applyOrgModuleActions(orgUID: number, sectorUID: number, planUID: number): Promise<void> {
+  private async applyOrgModuleActions(orgUID: number, sectorUID: number, planUID: number, createdBy = 0): Promise<void> {
     const templateActions = (await erpKnexRead("Billing.SectorPlanModuleActionsTbl")
       .where({ SectorUID: sectorUID, PlanUID: planUID })
       .select("ModuleUID", "ActionCode", "ActionLabel", "Sorting")) as Row[];
@@ -179,13 +179,13 @@ export class SubscriptionBillingService {
     if (!templateActions.length) return;
 
     /* Clean up existing org actions (and their role overrides) before re-inserting.
-       Uses a subquery DELETE so it never depends on the read replica for the existence check. */
-    await erpKnexWrite.raw(
-      `DELETE rma FROM UserRole.RoleModuleActionsTbl rma
-       INNER JOIN Modules.SectorModuleActionsTbl sma ON sma.OrgModuleActionUID = rma.OrgModuleActionUID
-       WHERE sma.OrgUID = ?`,
-      [orgUID]
-    );
+       Unconditional — never depends on read replica, so no duplicate-key risk on INSERT. */
+    await erpKnexWrite("UserRole.RoleModuleActionsTbl")
+      .whereIn(
+        "OrgModuleActionUID",
+        erpKnexWrite("Modules.SectorModuleActionsTbl").where({ OrgUID: orgUID }).select("OrgModuleActionUID")
+      )
+      .delete();
     await erpKnexWrite("Modules.SectorModuleActionsTbl").where({ OrgUID: orgUID }).delete();
 
     /* Insert org's copy of actions from the plan template. */
@@ -196,6 +196,8 @@ export class SubscriptionBillingService {
         ActionCode: String(r.ActionCode),
         ActionLabel: String(r.ActionLabel),
         Sorting: toInt(r.Sorting),
+        CreatedBy: createdBy,
+        UpdatedBy: createdBy,
       }))
     );
 
@@ -222,7 +224,7 @@ export class SubscriptionBillingService {
       const rUID = toInt(role.RoleUID);
       const isEnabled = rUID === superAdminRoleUID ? 1 : 0;
       for (const a of orgActions) {
-        rows.push({ RoleUID: rUID, OrgUID: orgUID, OrgModuleActionUID: toInt(a.OrgModuleActionUID), IsEnabled: isEnabled });
+        rows.push({ RoleUID: rUID, OrgUID: orgUID, OrgModuleActionUID: toInt(a.OrgModuleActionUID), IsEnabled: isEnabled, CreatedBy: createdBy, UpdatedBy: createdBy });
       }
     }
     if (rows.length > 0) await erpKnexWrite("UserRole.RoleModuleActionsTbl").insert(rows);
