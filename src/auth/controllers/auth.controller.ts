@@ -4,10 +4,12 @@ import { Request, Response } from "express";
 import { ErpSession } from "../decorators/erp-session.decorator";
 import { IdentifyDto, LoginDto, SendOtpDto, VerifyOtpDto } from "../dto/login.dto";
 import { ErpSessionGuard } from "../guards/erp-session.guard";
-import { ErpSessionContext } from "../interfaces/erp-session.interface";
+import { CiServerGuard } from "../../common/guards/ci-server.guard";
+import { ErpSessionContext, ErpSessionPayload } from "../interfaces/erp-session.interface";
 import { AuthTokenService } from "../services/auth-token.service";
 import { LoginService } from "../services/login.service";
 import { SessionService } from "../services/session.service";
+import { RedisService } from "../../common/redis/redis.service";
 import { getRequestMeta } from "../utils/device-info";
 import { clearRefreshCookie, clearSessionCookie, readRefreshToken, readSessionToken, setRefreshCookie, setSessionCookie } from "../utils/session-cookie";
 
@@ -17,7 +19,8 @@ export class AuthController {
   constructor(
     private readonly loginService: LoginService,
     private readonly sessionService: SessionService,
-    private readonly tokens: AuthTokenService
+    private readonly tokens: AuthTokenService,
+    private readonly redis: RedisService
   ) {}
 
   @Get("login/config")
@@ -91,12 +94,14 @@ export class AuthController {
   async logout(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
     const token = readSessionToken(req);
     if (token) {
+      /* Try strict verify first; fall back to expiry-ignored decode so an expired JWT still cleans up Redis. */
+      let key: string | null = null;
       try {
-        const { key } = this.tokens.verifySession(token);
-        await this.sessionService.destroySession(key);
+        key = this.tokens.verifySession(token).key;
       } catch {
-        // An expired or invalid token on logout is normal — just clear the cookie
+        key = this.tokens.decodeSessionKey(token);
       }
+      if (key) await this.sessionService.destroySession(key).catch(() => undefined);
     }
     clearSessionCookie(res);
     clearRefreshCookie(res);
@@ -146,5 +151,31 @@ export class AuthController {
   async refreshAppCache(@ErpSession() session: ErpSessionContext) {
     await this.sessionService.refreshSession(session);
     return { Error: false, Message: "Cache refreshed successfully. Changes will reflect on next page load." };
+  }
+
+  /* Middleware.php calls this on page navigation when role-perms-dirty-{roleUID} is newer than PermsSeenAt in the session.
+   * Rebuilds the session (menus, submenus, permissions) and stamps PermsSeenAt so this user is marked up-to-date. */
+  @Post("rebuildMenus")
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CiServerGuard)
+  @ApiOperation({ summary: "CI3 Middleware: rebuild session menus after role permissions changed" })
+  async rebuildMenus(@Body() body: { sessionKey: string; permsDirtyAt: number }) {
+    const { sessionKey, permsDirtyAt } = body;
+    if (!sessionKey) return { ok: false };
+
+    const session = await this.redis.get<ErpSessionPayload>(sessionKey);
+    if (!session?.User) return { ok: false };
+
+    const remainingTtl = await this.redis.ttl(sessionKey);
+    await this.sessionService.refreshSession({ key: sessionKey, token: "", data: session });
+
+    /* Stamp PermsSeenAt on the freshly-rebuilt session so the browser's ping stops showing the banner. */
+    const rebuilt = await this.redis.get<ErpSessionPayload>(sessionKey);
+    if (rebuilt) {
+      rebuilt.User.PermsSeenAt = permsDirtyAt;
+      await this.redis.set(sessionKey, rebuilt, remainingTtl > 0 ? remainingTtl : this.tokens.sessionTtlSeconds);
+    }
+
+    return { ok: true };
   }
 }

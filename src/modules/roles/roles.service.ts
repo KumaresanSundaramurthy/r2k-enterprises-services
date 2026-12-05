@@ -6,6 +6,7 @@ import { WriteContext } from "../../core/request/write-context";
 import { CiValidationError } from "../../core/response/ci-response";
 import { postInt, postJsonArray } from "../../core/utils/form-values";
 import { OrgInfoCacheService } from "../../libraries/org-info-cache/org-info-cache.service";
+import { SessionDataRepository } from "../../auth/repositories/session-data.repository";
 import { SessionSyncService } from "../session-sync/session-sync.service";
 import { ModuleActionInput, PermissionInput, RolesRepository, TabInput } from "./roles.repository";
 
@@ -20,7 +21,8 @@ export class RolesService {
     private readonly orgSettings: OrgSettingsService,
     private readonly redis: RedisService,
     private readonly orgInfoCache: OrgInfoCacheService,
-    private readonly sessionSync: SessionSyncService
+    private readonly sessionSync: SessionSyncService,
+    private readonly sessionData: SessionDataRepository
   ) {}
 
   // index — roles plus every menu and sub menu for the permission matrix
@@ -96,7 +98,19 @@ export class RolesService {
     await this.clearRoleMenuCaches(ctx.orgUID, roleUID);
     await this.sessionSync.refresh(sessionKey);
     await this.orgInfoCache.refresh(ctx.orgUID);
+    await this._markPermsDirty(ctx.orgUID, roleUID);
     return { Message: "Permissions saved successfully." };
+  }
+
+  /* Sets the role-perms-dirty-{roleUID} Redis key and updates PermsDirtyAt in DB
+   * so Middleware and the ping endpoint can detect the change for other active users. */
+  private async _markPermsDirty(orgUID: number, roleUID: number): Promise<void> {
+    const dirtyTs = Math.floor(Date.now() / 1000);
+    const orgToken = (await this.orgSettings.get(orgUID)).OrgToken;
+    await Promise.all([
+      this.redis.set(this.redis.orgKey(`role-perms-dirty-${roleUID}`, orgToken), dirtyTs, 86400),
+      this.db.write("UserRole.RolesTbl").where({ RoleUID: roleUID }).update({ PermsDirtyAt: new Date() }),
+    ]);
   }
 
   // getRoleTabs — plan-active tabs for a module with this role's CanView status (Tabs modal lazy-load)
@@ -107,7 +121,7 @@ export class RolesService {
     return { Data: tabs };
   }
 
-  // saveRoleTabs — saves tab CanView toggles for a role, then busts its tabs cache
+  // saveRoleTabs — saves tab CanView toggles for a role, then rebuilds its tabs cache immediately
   async saveRoleTabs(form: Form, ctx: WriteContext) {
     const roleUID = postInt(form, "RoleUID");
     if (!roleUID) throw new CiValidationError("RoleUID is required.");
@@ -115,11 +129,16 @@ export class RolesService {
     const tabs = postJsonArray<TabInput>(form, "Tabs");
     await this.db.write.transaction((trx) => this.repo.saveTabs(trx, roleUID, ctx.orgUID, tabs, ctx.userUID));
     const orgToken = (await this.orgSettings.get(ctx.orgUID)).OrgToken;
-    await this.redis.del(this.redis.orgKey(`role-tabs-${roleUID}`, orgToken));
+    const redisKey = this.redis.orgKey(`role-tabs-${roleUID}`, orgToken);
+    const [freshMap, remainingTtl] = await Promise.all([
+      this.sessionData.getRoleTabsMap(roleUID, ctx.orgUID),
+      this.redis.ttl(redisKey),
+    ]);
+    await this.redis.set(redisKey, freshMap, remainingTtl > 0 ? remainingTtl : 86400);
     return { Message: "Tab permissions saved." };
   }
 
-  // saveRoleModuleActions — saves action toggles for a role, then busts its actions cache
+  // saveRoleModuleActions — saves action toggles for a role, then rebuilds its actions cache immediately
   async saveModuleActions(form: Form, ctx: WriteContext) {
     const roleUID = postInt(form, "RoleUID");
     if (!roleUID) throw new CiValidationError("RoleUID is required.");
@@ -127,7 +146,12 @@ export class RolesService {
     const actions = postJsonArray<ModuleActionInput>(form, "ModuleActions");
     await this.db.write.transaction((trx) => this.repo.saveModuleActions(trx, roleUID, ctx.orgUID, actions, ctx.userUID));
     const orgToken = (await this.orgSettings.get(ctx.orgUID)).OrgToken;
-    await this.redis.del(this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken));
+    const redisKey = this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken);
+    const [freshMap, remainingTtl] = await Promise.all([
+      this.sessionData.getRoleModuleActionsMap(roleUID, ctx.orgUID),
+      this.redis.ttl(redisKey),
+    ]);
+    await this.redis.set(redisKey, freshMap, remainingTtl > 0 ? remainingTtl : 86400);
     return { Message: "Actions saved successfully." };
   }
 

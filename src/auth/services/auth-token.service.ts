@@ -46,6 +46,16 @@ export class AuthTokenService {
     return claims;
   }
 
+  /* Verifies signature but ignores expiry — used only for logout cleanup so an expired token still deletes its Redis keys. */
+  decodeSessionKey(token: string): string | null {
+    try {
+      const claims = this.jwtService.verify<ErpJwtClaims>(token, { algorithms: ["HS256"], ignoreExpiration: true });
+      return claims.key ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   signRefreshToken(key: string, orgUID: number, userUID: number): { token: string; jti: string } {
     const jti = randomUUID();
     const token = this.jwtService.sign(
