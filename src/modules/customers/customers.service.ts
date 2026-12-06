@@ -7,7 +7,6 @@ import { AMOUNT_DECIMALS, BALANCE_FY_START_MONTH } from "../../core/constants";
 import { phpRound, resolveCdnUrl } from "../../common/utils/php-compat";
 import { CustomerBalanceService } from "../../libraries/customer-balance/customer-balance.service";
 import { CustomerListDto, CustomerSearchListDto, SearchCustomersDto } from "./dto/customer-list.dto";
-import { CustomerBalanceDto, CustomerOpeningBalanceDto } from "./dto/customer-balance.dto";
 import { CustomersRepository, Row } from "./customers.repository";
 
 // Business rules of CI3's Customers controller; data access goes through CustomersRepository.
@@ -107,34 +106,6 @@ export class CustomersService {
   // getCustomerTypes
   async getTypes() {
     return { Data: await this.customers.findCustomerTypes() };
-  }
-
-  // getCustomerOpeningBalance — current opening/closing row plus the snapshot for one financial year.
-  async getOpeningBalance(dto: CustomerOpeningBalanceDto) {
-    const customerUID = this.requireCustomerUID(dto.CustomerUID, "Invalid customer.");
-    const financialYear =
-      dto.FinancialYear && dto.FinancialYear > 0
-        ? dto.FinancialYear
-        : currentFinancialYear(BALANCE_FY_START_MONTH);
-    const [current, yearRow] = await Promise.all([
-      this.customers.findOpeningBalance(dto.orgId, customerUID),
-      this.customers.findYearOpening(dto.orgId, customerUID, financialYear),
-    ]);
-    return { Data: current, YearData: yearRow, FinancialYear: financialYear };
-  }
-
-  // getCustomerBalance — live balance with its breakdown.
-  async getBalance(dto: CustomerBalanceDto) {
-    const customerUID = this.requireCustomerUID(dto.CustomerUID, "Invalid customer.");
-    return this.customerBalance.getLiveBalance(dto.orgId, customerUID);
-  }
-
-  // getCustomerOnAccountBalance — unapplied payments and their total.
-  async getOnAccountBalance(dto: CustomerBalanceDto) {
-    const customerUID = this.requireCustomerUID(dto.CustomerUID, "CustomerUID is required.");
-    const payments = await this.customers.findOnAccountPayments(dto.orgId, customerUID);
-    const total = payments.reduce((sum, payment) => sum + Number(payment.Amount ?? 0), 0);
-    return { Total: phpRound(total, AMOUNT_DECIMALS), Payments: payments };
   }
 
   // getNextCustomerNumber — number to pre-fill on the "new customer" form.

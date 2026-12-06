@@ -11,7 +11,6 @@ import { postInt } from "../../core/utils/form-values";
 import { ExportResult } from "../../libraries/export/export.service";
 import { AcceptForm } from "../products/product-files";
 import {
-  AdjustmentDto,
   InventoryExportDto,
   InventoryListDto,
   LedgerRemarksDto,
@@ -134,23 +133,6 @@ export class InventoryController {
     return sendExport(await this.inventory.export(dto.orgId, dto.Type, exportFilter(dto.Filter)), res);
   }
 
-  // ── CI3 functions the JS does not call: migrated, hidden from Swagger ──────────
-
-  @Post("updateAdj")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async updateAdj(@Body() dto: AdjustmentDto, @Req() req: Request) {
-    return ciSuccess(await this.inventory.updateAdjustment(writeContext(dto, req), { ...dto }));
-  }
-
-  @Post("deleteAdj")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async deleteAdj(@Body() dto: AdjustmentDto, @Req() req: Request) {
-    return ciSuccess(await this.inventory.deleteAdjustment(writeContext(dto, req), { ...dto }));
-  }
 }
 
 /** Inventory → Timeline page of CI3 (Inventory::timelinePage / getTimelinePageDetails / exportTimeline). */
@@ -161,12 +143,6 @@ export class InventoryController {
 @Controller("api/inventory")
 export class InventoryTimelineController {
   constructor(private readonly timeline: StockTimelineService) {}
-
-  @Get("timeline/getPageData")
-  @ApiOperation({ summary: "Page data: Categories, RowLimit and the saved date range (DefaultFilter, SavedDate*)" })
-  async getPageData(@Query() dto: OrgUserBranchContextDto) {
-    return ciSuccess(await this.timeline.getPageData(dto.orgId, dto.branchId, dto.userId));
-  }
 
   @Get(["timeline/getPageDetails", "timeline/getPageDetails/:pageNo"])
   @ApiParam({ name: "pageNo", required: false, description: "1-based page number (or PageNo in the query)" })

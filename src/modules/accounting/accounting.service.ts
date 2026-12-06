@@ -127,11 +127,6 @@ export class AccountingService {
 
   // ── Journal list ──────────────────────────────────────────────────────────
 
-  // journallist — Stats and the first page
-  async journalPageData(orgUID: number, rowLimit?: number) {
-    return this.journalPage(orgUID, 1, rowLimit, {});
-  }
-
   // getJournalListPage — Filter { ReferenceType, DateFrom, DateTo, SearchAllData }
   async journalPage(orgUID: number, pageNo: number, rowLimit: number | undefined, filter: Filter) {
     const limit = await this.limitOf(orgUID, rowLimit);
@@ -276,11 +271,6 @@ export class AccountingService {
   }
 
   // ── Recurring journals ────────────────────────────────────────────────────
-
-  // recurringjournals — Stats and the first page
-  async recurringPageData(orgUID: number, rowLimit?: number) {
-    return this.recurringPage(orgUID, 1, rowLimit, {});
-  }
 
   // getRecurringJournalsPage — Filter { IsActive, Due, SearchAllData }
   async recurringPage(orgUID: number, pageNo: number, rowLimit: number | undefined, filter: Filter) {

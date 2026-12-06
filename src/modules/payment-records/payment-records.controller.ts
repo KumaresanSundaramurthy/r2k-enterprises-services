@@ -9,12 +9,9 @@ import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess } from "../../core/response/ci-response";
 import { postInt } from "../../core/utils/form-values";
 import { AcceptForm } from "../products/product-files";
-import { PaymentBanksService } from "./payment-banks.service";
 import { PaymentReceiptService } from "./payment-receipt.service";
 import {
-  BankIdDto,
   BankIdQueryDto,
-  BankSaveDto,
   PartyIdQueryDto,
   PaymentAddDto,
   PaymentDeleteDto,
@@ -43,8 +40,7 @@ export class PaymentRecordsController {
   constructor(
     private readonly records: PaymentRecordsService,
     private readonly writes: PaymentWriteService,
-    private readonly receipts: PaymentReceiptService,
-    private readonly banks: PaymentBanksService
+    private readonly receipts: PaymentReceiptService
   ) {}
 
   @Get("getPageData")
@@ -141,7 +137,7 @@ export class PaymentRecordsController {
     return ciSuccess(await this.writes.add(writeContext(dto, req), { ...dto }));
   }
 
-  @Get(["getBankAccounts", "getBanksList"])
+  @Get("getBankAccounts")
   @ApiExcludeEndpoint()
   async getBankAccounts(@Query() dto: OrgContextDto) {
     return ciSuccess(await this.records.getBankAccounts(dto.orgId));
@@ -153,27 +149,4 @@ export class PaymentRecordsController {
     return ciSuccess(await this.records.getBankDetails(dto.orgId, postInt(dto, "BankAccountUID")));
   }
 
-  @Post("saveBankAccount")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async saveBankAccount(@Body() dto: BankSaveDto, @Req() req: Request) {
-    return ciSuccess(await this.banks.save(writeContext(dto, req), { ...dto }));
-  }
-
-  @Post("setDefaultBank")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async setDefaultBank(@Body() dto: BankIdDto, @Req() req: Request) {
-    return ciSuccess(await this.banks.setDefault(writeContext(dto, req), { ...dto }));
-  }
-
-  @Post("deleteBankAccount")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async deleteBankAccount(@Body() dto: BankIdDto, @Req() req: Request) {
-    return ciSuccess(await this.banks.delete(writeContext(dto, req), { ...dto }));
-  }
 }

@@ -236,12 +236,6 @@ export class AccountingController {
 
   // ── Journals ────────────────────────────────────────────────────────────────
 
-  @Get("getJournalListPageData")
-  @ApiOperation({ summary: "Page data (journallist): Stats and the first page" })
-  async getJournalListPageData(@Query() dto: AccountingListDto) {
-    return ciSuccess(await this.accounting.journalPageData(dto.orgId, limitOf(dto)));
-  }
-
   @Get(["getJournalListPage", "getJournalListPage/:pageNo"])
   @ApiParam(PAGE)
   @ApiOperation({ summary: "One page; Filter JSON { ReferenceType, DateFrom, DateTo, SearchAllData } (Data, TotalCount, PageNo, RowLimit, Stats)" })
@@ -368,12 +362,6 @@ export class AccountingController {
   }
 
   // ── Recurring journals ──────────────────────────────────────────────────────
-
-  @Get("getRecurringJournalsPageData")
-  @ApiOperation({ summary: "Page data (recurringjournals): Stats and the first page" })
-  async getRecurringJournalsPageData(@Query() dto: AccountingListDto) {
-    return ciSuccess(await this.accounting.recurringPageData(dto.orgId, limitOf(dto)));
-  }
 
   @Get(["getRecurringJournalsPage", "getRecurringJournalsPage/:pageNo"])
   @ApiParam(PAGE)

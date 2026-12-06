@@ -48,23 +48,6 @@ export class ProductAttachmentService {
     await this.afterChange(ctx.orgUID, entity, entityUID);
   }
 
-  // saveAttachments — uploads images for an existing product, category or brand
-  async save(ctx: WriteContext, entityType: string | undefined, entityUID: number, files: UploadedFile[]) {
-    const entity = this.requireEntity(entityType, entityUID);
-    if (files.length === 0) return { Message: "No files uploaded." };
-    const saved = await this.upload(ctx, entity, entityUID, files);
-    await this.afterChange(ctx.orgUID, entity, entityUID);
-    return { Message: `${saved.length} image(s) saved.`, Saved: saved };
-  }
-
-  // deleteAttachment
-  async deleteOne(ctx: WriteContext, attachUID: number, entityType: string | undefined, entityUID: number) {
-    if (attachUID <= 0) throw new CiValidationError("Invalid attachment.");
-    await this.masters.softDeleteAttachments(ctx.orgUID, [attachUID], ctx.userUID);
-    if ((entityType === "Product" || entityType === "Category") && entityUID > 0) await this.afterChange(ctx.orgUID, entityType, entityUID);
-    return { Message: "Attachment deleted." };
-  }
-
   private async upload(ctx: WriteContext, entity: AttachmentEntity, entityUID: number, files: UploadedFile[]) {
     const limits = limitsOf(entity);
     const stats = await this.masters.attachmentStats(ctx.orgUID, entity, entityUID);

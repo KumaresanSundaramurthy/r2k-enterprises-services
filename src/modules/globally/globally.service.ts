@@ -82,12 +82,6 @@ export class GloballyService {
     return { Data: await this.repo.timezones() };
   }
 
-  // getCityofCountry — every city of the country (Data: id, name, state_code)
-  async getCityofCountry(countryCode: string) {
-    const code = countryCode.trim().toUpperCase();
-    if (!code) throw new CiValidationError("Country Code information is missing.");
-    return { Message: "Data Retrieved Successfully", Data: await this.location.cities(code) };
-  }
 
   /**
    * Global_model::getSingleRow(dbName, table, where, select) — the first matching row, or null.
@@ -128,16 +122,6 @@ export class GloballyService {
       if ((err as { code?: string }).code === "ER_NO_SUCH_TABLE") throw new CiValidationError(`Table ${name} does not exist in the database yet.`);
       throw err;
     }
-  }
-
-  // getTaxDetailsInfo
-  async getTaxDetailsInfo() {
-    return { Message: "Data Retrieved Successfully", Data: await this.repo.taxDetails() };
-  }
-
-  // getStorageTypeData
-  async getStorageTypeData() {
-    return { Message: "Data Retrieved Successfully", Data: await this.repo.storageTypes() };
   }
 
   /**

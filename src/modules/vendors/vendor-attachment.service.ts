@@ -28,29 +28,6 @@ export class VendorAttachmentService {
     private readonly audit: AuditLogService
   ) {}
 
-  async list(orgUID: number, vendorUID: number) {
-    if (vendorUID <= 0) throw new CiValidationError("Invalid vendor.");
-    return { Attachments: await this.vendors.findAttachments(orgUID, vendorUID) };
-  }
-
-  // deleteVendorAttachment
-  async deleteOne(ctx: WriteContext, attachUID: number, vendorUID: number) {
-    if (attachUID <= 0) throw new CiValidationError("Invalid attachment.");
-    await this.vendors.softDeleteAttachments(ctx.orgUID, Math.max(vendorUID, 0), [attachUID], ctx.userUID);
-    if (vendorUID > 0) await this.syncPrimaryImage(ctx, vendorUID);
-    await this.audit.log(ctx, {
-      action: "DELETE_VENDOR_ATTACHMENT",
-      entityType: "Vendor",
-      entityUID: vendorUID,
-      details: { attachUID },
-      summary: `Deleted attachment #${attachUID} for vendor #${vendorUID}`,
-      module: "Vendors",
-      category: "MASTER",
-      oldValues: { attachUID },
-    });
-    return { Message: "Attachment deleted." };
-  }
-
   /**
    * _handleVendorAttachments — deletes the listed attachments of this vendor, uploads the new images that fit
    * (allowed type, free slots, total size) and updates the vendor's Image. Files that fail to upload are

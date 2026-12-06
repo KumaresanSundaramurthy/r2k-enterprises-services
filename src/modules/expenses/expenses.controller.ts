@@ -173,11 +173,4 @@ export class ExpensesController {
     return ciSuccess(await this.expenses.getCategories(dto.orgId));
   }
 
-  @Post("duplicateExpense")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async duplicateExpense(@Body() dto: ExpenseRefDto, @Req() req: Request) {
-    return ciSuccess(await this.expenses.duplicate(writeContext(dto, req), { ...dto }));
-  }
 }

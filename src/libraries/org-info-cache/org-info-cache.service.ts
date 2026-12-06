@@ -5,8 +5,7 @@ import { DatabaseService } from "../../core/database/database.service";
 
 /**
  * The org-info Redis cache CI3 reads for printed documents (Organisation_model::getOrgInfoCached): the
- * organisation's receipt header with its billing address and the logo as a CDN URL. CI3 caches DevPassword
- * too, so the value is the same shape for both apps; it is never returned to a browser from here.
+ * organisation's receipt header with its billing address and the logo as a CDN URL.
  */
 @Injectable()
 export class OrgInfoCacheService {
@@ -26,23 +25,7 @@ export class OrgInfoCacheService {
     }
   }
 
-  // Verifies the entered plain-text password against the base64-encoded DevPassword stored for this org.
-  async verifyDevPassword(orgUID: number, entered: string): Promise<boolean> {
-    const info = await this.receiptInfo(orgUID);
-    if (!info) return false;
-    const key = info.OrgToken ? this.redis.orgKey("org-info", String(info.OrgToken)) : `org-info-${orgUID}`;
-    let cached = await this.redis.get<Record<string, unknown>>(key);
-    if (!cached) {
-      cached = { ...info, Logo: resolveCdnUrl(String(info.Logo ?? "")) };
-      await this.redis.set(key, cached, Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
-    }
-    const stored = String(cached.DevPassword ?? "");
-    if (!stored) return false;
-    const decoded = Buffer.from(stored, "base64").toString("utf8");
-    return decoded === entered;
-  }
-
-  // getOrgInfoCached — the cached header (built on a miss), for page previews; DevPassword is left out
+  // getOrgInfoCached — the cached header (built on a miss), for page previews
   async get(orgUID: number): Promise<Record<string, unknown> | null> {
     const info = await this.receiptInfo(orgUID);
     if (!info) return null;
@@ -52,8 +35,7 @@ export class OrgInfoCacheService {
       cached = { ...info, Logo: resolveCdnUrl(String(info.Logo ?? "")) };
       await this.redis.set(key, cached, Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
     }
-    const { DevPassword: _devPassword, ...header } = cached;
-    return header;
+    return cached;
   }
 
   // Organisation_model::getOrgForReceipt
@@ -67,7 +49,6 @@ export class OrgInfoCacheService {
         "Org.GSTIN as GSTIN",
         "Org.MobileNumber as MobileNumber",
         "Org.EmailAddress as EmailAddress",
-        "Org.DevPassword as DevPassword",
         "Org.ShortCode as ShortCode",
         "Org.OrgToken as OrgToken",
         "Addr.Line1 as Line1",

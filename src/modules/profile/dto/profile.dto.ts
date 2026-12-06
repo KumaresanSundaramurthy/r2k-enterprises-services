@@ -64,10 +64,6 @@ export class ExpenseIdDto extends OrgUserContextDto {
   @ApiProperty({ type: Number }) @Allow() ExpenseUID?: string | number;
 }
 
-export class ExpenseAttachmentDto extends ExpenseIdDto {
-  @ApiProperty({ type: "string", format: "binary", description: "Max 5 MB" }) AttachFile?: unknown;
-}
-
 export class ExpenseAttachmentIdDto extends ExpenseIdDto {
   @ApiProperty({ type: Number }) @Allow() AttachUID?: string | number;
 }

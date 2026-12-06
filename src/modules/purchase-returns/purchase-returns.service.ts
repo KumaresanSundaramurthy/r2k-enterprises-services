@@ -185,13 +185,6 @@ export class PurchaseReturnsService {
     return { Message: "Purchase Return deleted successfully.", ...(await this.engine.listAfterChange(PURCHASE_RETURN, ctx, form)) };
   }
 
-  // duplicatePurchaseReturn — a Draft copy dated today
-  async duplicate(ctx: WriteContext, form: Form) {
-    const copy = await this.engine.duplicate(PURCHASE_RETURN, ctx, postInt(form, "TransUID"), "Invalid purchase return.");
-    await this.log(ctx, "DUPLICATE_PURCHASE_RETURN", copy.transUID, copy.uniqueNumber, `Duplicated purchase return as ${copy.uniqueNumber}`);
-    return { Message: `Purchase Return duplicated as ${copy.uniqueNumber}.`, TransUID: copy.transUID, EditURL: `/purchasereturns/edit/${copy.transUID}` };
-  }
-
   /**
    * updatePurchaseReturnStatus — Draft → Approved / Cancelled; Approved, Partial, Paid → Cancelled. Cancelling a
    * return the vendor already refunded needs CancelPaymentAction: without recover / writeoff the answer is
@@ -260,14 +253,6 @@ export class PurchaseReturnsService {
       details: { NewStatus: status },
     });
     return { Message: messages[status] ?? "Status updated.", NewStatus: status };
-  }
-
-  // getPRCancelDependencies — refunds already received (HasRefunds, RefundAmount)
-  async cancelDependencies(orgUID: number, transUID: number) {
-    if (transUID <= 0) throw new CiValidationError("Invalid purchase return.");
-    await this.engine.document(PURCHASE_RETURN, orgUID, transUID);
-    const refunded = await this.payments.repo.refundedTotal(orgUID, transUID);
-    return { HasRefunds: refunded > 0, RefundAmount: refunded };
   }
 
   // getVendorPurchases — the vendor's bills that still have something to return (Purchases)

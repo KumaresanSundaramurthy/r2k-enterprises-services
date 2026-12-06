@@ -36,11 +36,6 @@ export class BranchesService {
     return { Data: await this.repo.branchTypes() };
   }
 
-  // getList — active branches
-  async getList(orgUID: number, langCode: string) {
-    return { Data: await this.repo.listActive(orgUID, langCode) };
-  }
-
   // save — create or update; Tamil text is stored in English and the Tamil row is written in the background
   async save(form: BranchFormDto, ctx: WriteContext) {
     const { orgUID, userUID } = ctx;

@@ -183,18 +183,6 @@ export class ReportsController {
     return ciSuccess(await this.reports.taxRange(dto.orgId, "tdsExpenses", dto.from, dto.to));
   }
 
-  @Get("getTcsReceivableData")
-  @ApiOperation({ summary: "TCS receivable: not tracked yet — always empty rows" })
-  getTcsReceivableData(@Query() _dto: ReportRangeDto) {
-    return ciSuccess(this.reports.tcs());
-  }
-
-  @Get("getTcsPayableData")
-  @ApiOperation({ summary: "TCS payable: not tracked yet — always empty rows" })
-  getTcsPayableData(@Query() _dto: ReportRangeDto) {
-    return ciSuccess(this.reports.tcs());
-  }
-
   // ── Accounts ──────────────────────────────────────────────────────────────
 
   @Get("getDayBookData")

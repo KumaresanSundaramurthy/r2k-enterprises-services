@@ -281,11 +281,6 @@ export class ReportsService {
     return ReportsService.ok(await this.repo[report](orgUID, r.from, r.to));
   }
 
-  // getTcsReceivableData / getTcsPayableData — TCS is not tracked yet, so always empty (as CI3)
-  tcs() {
-    return ReportsService.ok([]);
-  }
-
   // getPLStatementData / getTrialBalanceData — ledger totals for the range
   async ledgerReport(orgUID: number, report: "plStatement" | "trialBalance", from: unknown, to: unknown) {
     const r = await this.range(orgUID, from, to);

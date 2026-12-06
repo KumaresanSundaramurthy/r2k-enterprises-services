@@ -41,14 +41,6 @@ export class ProductBrandsService {
     return { Data: result.rows, TotalCount: result.totalCount, PageNo: page, RowLimit: rowLimit };
   }
 
-  // retrieveBrandDetails — the brand and its images
-  async getDetail(orgUID: number, brandUID: number) {
-    if (brandUID <= 0) throw new CiValidationError("Invalid brand.");
-    const [brand] = await this.masters.findBrands(orgUID, brandUID);
-    if (!brand) throw new CiValidationError("Brand not found.");
-    return { Data: brand, Attachments: await this.masters.findAttachments(orgUID, "Brand", brandUID) };
-  }
-
   // addBrandDetails / updateBrandDetails — unique name per organisation; then Tamil text, images (and cache) and audit
   async save(form: BrandFormDto, ctx: WriteContext, files: UploadedFile[], isUpdate: boolean) {
     const brandUID = isUpdate ? postInt(form, "BrandUID") : 0;

@@ -156,11 +156,4 @@ export class IndirectIncomeController {
     return ciSuccess(await this.income.getCategories(dto.orgId));
   }
 
-  @Post("duplicateIncome")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async duplicateIncome(@Body() dto: IncomeIdDto, @Req() req: Request) {
-    return ciSuccess(await this.income.duplicate(writeContext(dto, req), { ...dto }));
-  }
 }

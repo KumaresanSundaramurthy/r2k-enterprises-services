@@ -63,13 +63,6 @@ export class PurchaseOrdersService {
     return { Message: "Purchase order deleted successfully.", ...(await this.engine.listAfterChange(PURCHASE_ORDER, ctx, form)) };
   }
 
-  // duplicatePurchaseOrder — a Draft copy dated today
-  async duplicate(ctx: WriteContext, form: Form) {
-    const copy = await this.engine.duplicate(PURCHASE_ORDER, ctx, postInt(form, "TransUID"), "Invalid purchase order.");
-    await this.log(ctx, "DUPLICATE_PURCHASE_ORDER", copy.transUID, copy.uniqueNumber, `Duplicated purchase order ${copy.uniqueNumber}`);
-    return { Message: `Purchase order duplicated as ${copy.uniqueNumber}.`, TransUID: copy.transUID, EditURL: `/purchaseorders/edit/${copy.transUID}` };
-  }
-
   // updatePurchaseOrderStatus — Draft → Received; Received → Closed / Cancelled
   async updateStatus(ctx: WriteContext, form: Form) {
     const transUID = postInt(form, "TransUID");

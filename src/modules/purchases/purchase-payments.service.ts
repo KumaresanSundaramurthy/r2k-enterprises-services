@@ -170,96 +170,6 @@ export class PurchasePaymentsService {
     return { Data: await this.payments.repo.availableDebitNotes(orgUID, vendorUID) };
   }
 
-  /**
-   * applyDebitNote — part or all of a vendor debit note settles a bill's balance (a PaymentTypeUID 0 payment); the
-   * amount may not exceed the note's balance or the bill's.
-   */
-  async applyDebitNote(ctx: WriteContext, form: Form) {
-    const { orgUID, userUID } = ctx;
-    const transUID = postInt(form, "TransUID");
-    const debitNoteUID = postInt(form, "DebitNoteUID");
-    let amount = amountOf(form, "Amount");
-    const notes = postString(form, "Notes") || null;
-    if (transUID <= 0) throw new CiValidationError("Invalid purchase.");
-    if (debitNoteUID <= 0) throw new CiValidationError("Invalid debit note.");
-    if (amount <= 0) throw new CiValidationError("Amount must be greater than 0.");
-
-    const bill = await this.reads.find(orgUID, transUID, PURCHASE.moduleUID);
-    if (!bill) throw new CiValidationError("Purchase not found.");
-    if (["Draft", "Cancelled", "Rejected"].includes(String(bill.DocStatus))) throw new CiValidationError("Cannot apply debit to this purchase.");
-    const debitNote = await this.payments.repo.vendorDebitNote(orgUID, debitNoteUID);
-    if (!debitNote) throw new CiValidationError("Debit note not found.");
-    if (debitNote.Status !== "Pending") throw new CiValidationError("This debit note has already been fully applied.");
-    if (Number(debitNote.PartyUID) !== Number(bill.PartyUID)) throw new CiValidationError("Debit note does not belong to the same vendor as this purchase.");
-
-    const noteBalance = Number(debitNote.Amount) || 0;
-    const billPaid = Number(bill.PaidAmount) || 0;
-    const netAmount = Number(bill.NetAmount) || 0;
-    const billBalance = Math.max(0, round(netAmount - billPaid));
-    if (billBalance <= 0) throw new CiValidationError("Purchase has no pending balance.");
-    if (noteBalance <= 0) throw new CiValidationError("Debit note has no remaining balance.");
-    const max = Math.min(noteBalance, billBalance);
-    if (amount > max + 0.01) throw new CiValidationError(`Amount exceeds available debit (${smartDecimal(max)}).`);
-    amount = Math.min(amount, max);
-
-    const today = todayDate();
-    const isFullyPaid = await this.payments.repo.transaction(async (trx) => {
-      await this.payments.repo.lockDocument(trx, orgUID, transUID);
-      const number = await this.payments.nextNumber(trx, orgUID, PAYMENT_OUT_MODULE, today);
-      await this.payments.repo.insertPayment(trx, {
-        OrgUID: orgUID,
-        BranchUID: ctx.branchUID ?? 1,
-        PaymentDate: today,
-        PaymentModuleUID: PAYMENT_OUT_MODULE,
-        PrefixUID: number.prefixUID,
-        PaymentNumber: number.paymentNumber,
-        UniqueNumber: number.uniqueNumber,
-        ReceiptToken: randomUUID(),
-        TransYear: Number(today.slice(0, 4)),
-        TransUID: transUID,
-        ModuleUID: PURCHASE.moduleUID,
-        PartyType: "S",
-        PartyUID: Number(bill.PartyUID),
-        PaymentTypeUID: 0,
-        Amount: amount,
-        BankAccountUID: null,
-        ReferenceNo: debitNote.SourceTransNumber ?? null,
-        Notes: notes,
-        PaymentSource: "Record",
-        PaymentDirection: "Out",
-        IsFullyPaid: 0,
-        ExcessAmount: 0,
-        IsActive: 1,
-        IsDeleted: 0,
-        CreatedBy: userUID,
-        UpdatedBy: userUID,
-      });
-      const newPaid = round(billPaid + amount);
-      const newBalance = Math.max(0, round(netAmount - newPaid));
-      const fullyPaid = netAmount > 0 && newBalance <= 0 ? 1 : 0;
-      await this.payments.repo.setPaid(trx, orgUID, transUID, { isFullyPaid: fullyPaid, paidAmount: newPaid, balanceAmount: newBalance }, userUID);
-      await this.payments.repo.setDocStatus(trx, orgUID, transUID, fullyPaid ? "Paid" : "Partial", userUID);
-      await this.consumeDebitNote(trx, ctx, debitNote, amount);
-      return fullyPaid;
-    });
-    await this.effects.recalcVendor(ctx, Number(bill.PartyUID));
-    await this.audit.log(ctx, {
-      action: "APPLY_DEBIT_NOTE",
-      entityType: "Purchase",
-      entityUID: transUID,
-      entityRef: String(bill.UniqueNumber ?? ""),
-      summary: `Applied debit note #${debitNoteUID} to purchase ${bill.UniqueNumber ?? ""}`,
-      module: "Purchases",
-      category: "PAYMENT",
-      details: { DebitNoteUID: debitNoteUID, Amount: amount },
-    });
-    return {
-      Message: `Debit note credit of ${smartDecimal(amount)} applied to purchase ${bill.UniqueNumber || `#${transUID}`}.`,
-      IsFullyPaid: isFullyPaid,
-      ...(await this.engine.listAfterPayment(PURCHASE, ctx, form)),
-    };
-  }
-
   // refundDebitNote — a Pending note the vendor paid back in cash is marked Refunded
   async refundDebitNote(ctx: WriteContext, form: Form) {
     const note = await this.pendingNote(ctx.orgUID, postInt(form, "DebitNoteUID"), true, "refunded");
@@ -290,18 +200,6 @@ export class PurchasePaymentsService {
   async paymentAttachments(orgUID: number, transUID: number) {
     if (transUID <= 0) throw new CiValidationError("Invalid transaction.");
     return this.payments.paymentAttachments(orgUID, transUID);
-  }
-
-  // getPurchasePaymentsPageDetails — payments made to vendors, with the page totals
-  async paymentsPage(orgUID: number, pageNo: number, rowLimit: number | undefined, filter: VendorPaymentFilter) {
-    const limit = rowLimit && rowLimit > 0 ? rowLimit : 10;
-    const page = Math.max(1, pageNo);
-    const [rows, total, totals] = await Promise.all([
-      this.repo.vendorPayments(orgUID, filter, limit, (page - 1) * limit),
-      this.repo.vendorPaymentCount(orgUID, filter),
-      this.repo.vendorPaymentTotals(orgUID, filter),
-    ]);
-    return { Data: rows, TotalCount: total, PageNo: page, RowLimit: limit, Totals: totals };
   }
 
   // ── Helpers ──────────────────────────────────────────────────────────

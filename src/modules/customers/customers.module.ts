@@ -1,5 +1,4 @@
 import { Module } from "@nestjs/common";
-import { CustomerAccountService } from "./customer-account.service";
 import { CustomerAttachmentService } from "./customer-attachment.service";
 import { CustomerProfileRepository } from "./customer-profile.repository";
 import { CustomerProfileService } from "./customer-profile.service";
@@ -20,7 +19,6 @@ import { CustomersService } from "./customers.service";
   providers: [
     CustomersService,
     CustomerWriteService,
-    CustomerAccountService,
     CustomerProfileService,
     CustomerProfileRepository,
     CustomerCacheService,

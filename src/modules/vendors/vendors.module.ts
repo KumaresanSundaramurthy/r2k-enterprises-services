@@ -1,9 +1,6 @@
 import { Module } from "@nestjs/common";
-import { VendorAccountService } from "./vendor-account.service";
 import { VendorAttachmentService } from "./vendor-attachment.service";
-import { VendorBalanceController } from "./vendor-balance.controller";
 import { VendorCacheService } from "./vendor-cache.service";
-import { VendorExportService } from "./vendor-export.service";
 import { VendorGroupWriteService } from "./vendor-group-write.service";
 import { VendorGroupsController } from "./vendor-groups.controller";
 import { VendorGroupsRepository } from "./vendor-groups.repository";
@@ -17,15 +14,13 @@ import { VendorsRepository } from "./vendors.repository";
 import { VendorsService } from "./vendors.service";
 
 @Module({
-  controllers: [VendorsController, VendorGroupsController, VendorBalanceController],
+  controllers: [VendorsController, VendorGroupsController],
   providers: [
     VendorsService,
     VendorWriteService,
-    VendorAccountService,
     VendorProfileService,
     VendorProfileRepository,
     VendorCacheService,
-    VendorExportService,
     VendorAttachmentService,
     VendorTranslationService,
     VendorsRepository,

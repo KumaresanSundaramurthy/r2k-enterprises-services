@@ -170,13 +170,6 @@ export class ProfileService {
     return { Attachments: await this.repo.expenseAttachments(expenseUID, userUID, orgUID) };
   }
 
-  // saveExpenseAttachment — one receipt (max 5 MB) for an expense
-  async addExpenseAttachment(ctx: WriteContext, expenseUID: number, file: Express.Multer.File | undefined) {
-    const { orgUID, userUID } = ctx;
-    if (expenseUID <= 0) throw new CiValidationError("Invalid expense.");
-    await this.storeAttachment(ctx, file, `employees/${userUID}/expenses/`, { RefType: "Expense", RefUID: expenseUID, DocType: "Receipt" });
-    return { Message: "Receipt uploaded.", Attachments: await this.repo.expenseAttachments(expenseUID, userUID, orgUID) };
-  }
 
   // deleteExpenseAttachment
   async deleteExpenseAttachment(ctx: WriteContext, expenseUID: number, attachUID: number) {

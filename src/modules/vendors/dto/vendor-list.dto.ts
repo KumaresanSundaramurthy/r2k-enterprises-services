@@ -3,7 +3,6 @@ import { Transform, Type } from "class-transformer";
 import { IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Max, Min, ValidateNested } from "class-validator";
 import { OrgLangContextDto } from "../../../core/dto/org-context.dto";
 import { toArray, toJsonObject, toOptionalNumber } from "../../../core/dto/transforms";
-import { EXPORT_TYPES, ExportType } from "../../../libraries/export/export.service";
 
 // Filter keys are the same as the CI3 vendor list posts (Filter[...]).
 export class VendorListFilterDto {
@@ -111,18 +110,4 @@ export class SearchVendorsDto extends OrgLangContextDto {
   @IsInt()
   @Min(0)
   groupUID: number = 0;
-}
-
-// exportVendors — every vendor matching the list filter (no paging)
-export class VendorExportDto extends OrgLangContextDto {
-  @ApiPropertyOptional({ enum: EXPORT_TYPES, default: "CSV", description: "CSV / Excel download a file; Pdf / Print return HtmlData to print" })
-  @IsOptional()
-  @IsIn(EXPORT_TYPES)
-  Type: ExportType = "CSV";
-
-  @ApiPropertyOptional({ type: String, description: "List filter as JSON (same keys as getVendorsPageDetails)" })
-  @IsOptional()
-  @Transform(toJsonObject(VendorListFilterDto))
-  @ValidateNested()
-  Filter?: VendorListFilterDto;
 }

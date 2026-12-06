@@ -1,8 +1,6 @@
 import { ApiProperty, ApiPropertyOptional } from "@nestjs/swagger";
-import { Transform } from "class-transformer";
-import { Allow, IsOptional } from "class-validator";
-import { toJsonObject } from "../../core/dto/transforms";
-import { OrgContextDto, OrgLangContextDto } from "../../core/dto/org-context.dto";
+import { Allow } from "class-validator";
+import { OrgContextDto } from "../../core/dto/org-context.dto";
 import { OrgUserBranchContextDto } from "../../core/dto/write-context.dto";
 import { TransChangeDto, TransFormQueryDto, VendorTransFormDto } from "../transactions/transaction-form.dto";
 
@@ -51,15 +49,6 @@ export class PurchasePaymentDto extends OrgUserBranchContextDto {
   @ApiPropertyOptional({ type: "array", items: { type: "string", format: "binary" }, description: "PaymentFiles[] (up to 3, 3 MB each)" }) PaymentFiles?: unknown;
 }
 
-export class ApplyDebitNoteDto extends OrgUserBranchContextDto {
-  @ApiProperty({ type: Number }) @Allow() TransUID?: string | number;
-  @ApiProperty({ type: Number }) @Allow() DebitNoteUID?: string | number;
-  @ApiProperty({ type: Number }) @Allow() Amount?: string | number;
-  @ApiPropertyOptional() @Allow() Notes?: string;
-  @ApiPropertyOptional({ type: Number }) @Allow() CurrentPage?: string | number;
-  @ApiPropertyOptional() @Allow() Filter?: string;
-}
-
 export class DebitNoteIdDto extends OrgUserBranchContextDto {
   @ApiProperty({ type: Number }) @Allow() DebitNoteUID?: string | number;
 }
@@ -92,11 +81,3 @@ export class VendorPaymentFilterDto {
   @ApiPropertyOptional({ enum: ["ASC", "DESC"] }) @Allow() SortDir?: string;
 }
 
-export class VendorPaymentsListDto extends OrgLangContextDto {
-  @ApiPropertyOptional({ type: Number }) @Allow() PageNo?: string | number;
-  @ApiPropertyOptional({ type: Number, default: 10 }) @Allow() RowLimit?: string | number;
-  @ApiPropertyOptional({ type: String, description: "Filter as JSON (see VendorPaymentFilterDto)" })
-  @IsOptional()
-  @Transform(toJsonObject(VendorPaymentFilterDto))
-  Filter?: VendorPaymentFilterDto;
-}

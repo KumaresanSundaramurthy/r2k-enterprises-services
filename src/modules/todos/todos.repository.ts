@@ -25,25 +25,4 @@ export class TodosRepository extends BaseRepository {
     return (row as Row | undefined) ?? null;
   }
 
-  async getPendingBadgeCount(orgUID: number, userUID: number): Promise<number> {
-    const row = await this.read("Task.TodoTbl")
-      .count("* as cnt")
-      .where({ OrgUID: orgUID, IsDeleted: 0 })
-      .whereIn("Status", ["Open", "InProgress", "OnHold"])
-      .where(function () {
-        this.where("AssignedToUID", userUID).orWhere("CreatedByUID", userUID);
-      })
-      .first();
-    return Number((row as Row | undefined)?.cnt ?? 0);
-  }
-
-  getLinkedTodos(orgUID: number, refType: string, refUID: number): Promise<Row[]> {
-    return this.read("Task.TodoTbl as t")
-      .select("t.TodoUID", "t.Title", "t.Priority", "t.Status", "t.DueDate", this.read.raw("CONCAT(a.FirstName, ' ', a.LastName) AS ??", ["AssignedName"]))
-      .leftJoin("Users.UserTbl as a", function () {
-        this.on("a.UserUID", "t.AssignedToUID").andOnVal("a.IsDeleted", 0);
-      })
-      .where({ "t.OrgUID": orgUID, "t.IsDeleted": 0, "t.RefType": refType, "t.RefUID": refUID })
-      .orderBy("t.TodoUID", "desc");
-  }
 }

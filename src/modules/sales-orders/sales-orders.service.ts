@@ -93,13 +93,6 @@ export class SalesOrdersService {
     return { Message: "Sales order deleted successfully.", ...(await this.engine.listAfterChange(SALES_ORDER, ctx, form)) };
   }
 
-  // duplicateSalesOrder — a Draft copy dated today
-  async duplicate(ctx: WriteContext, form: Form) {
-    const copy = await this.engine.duplicate(SALES_ORDER, ctx, postInt(form, "TransUID"), "Invalid sales order.");
-    await this.log(ctx, "DUPLICATE_SALES_ORDER", copy.transUID, copy.uniqueNumber, `Duplicated sales order ${copy.uniqueNumber}`);
-    return { Message: `Sales order duplicated as ${copy.uniqueNumber}.`, TransUID: copy.transUID, EditURL: `/salesorders/edit/${copy.transUID}` };
-  }
-
   // convertSalesOrderToInvoice / …ToDeliveryChallan — a Pending order becomes Converted; the target form follows
   async convert(ctx: WriteContext, form: Form, target: "Invoice" | "DeliveryChallan") {
     const transUID = postInt(form, "TransUID");

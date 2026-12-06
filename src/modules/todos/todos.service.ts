@@ -14,13 +14,4 @@ export class TodosService {
     if (!todo) throw new CiValidationError("Task not found.");
     return { Todo: todo };
   }
-
-  async getBadgeCount(orgUID: number, userUID: number): Promise<{ Count: number }> {
-    return { Count: await this.repo.getPendingBadgeCount(orgUID, userUID) };
-  }
-
-  async getLinkedTodos(orgUID: number, refType: string, refUID: number): Promise<{ rows: Row[] }> {
-    if (!refType || refUID <= 0) throw new CiValidationError("Invalid reference.");
-    return { rows: await this.repo.getLinkedTodos(orgUID, refType, refUID) };
-  }
 }

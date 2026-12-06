@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { Allow } from "class-validator";
-import { OrgContextDto, OrgLangContextDto } from "../../../core/dto/org-context.dto";
+import { OrgLangContextDto } from "../../../core/dto/org-context.dto";
 import { OrgUserContextDto } from "../../../core/dto/write-context.dto";
 import { VendorFormDto } from "./vendor-form.dto";
 
@@ -35,22 +35,6 @@ export class VendorBulkDeleteDto extends OrgUserContextDto {
   Filter?: string | Record<string, unknown>;
 }
 
-export class VendorOpeningBalanceSaveDto extends VendorIdDto {
-  @ApiPropertyOptional({ type: Number }) @Allow() OpeningBalance?: string | number;
-  @ApiPropertyOptional({ enum: ["Debit", "Credit"] }) @Allow() BalanceType?: string;
-  @ApiPropertyOptional() @Allow() Notes?: string;
-  @ApiPropertyOptional({ type: Number, description: "Year the financial year starts in; defaults to the current (April) FY" })
-  @Allow()
-  FinancialYear?: string | number;
-}
-
-export class VendorOpeningBalanceDto extends OrgContextDto {
-  @ApiPropertyOptional({ type: Number }) @Allow() VendorUID?: string | number;
-  @ApiPropertyOptional({ type: Number, description: "Year the financial year starts in, e.g. 2026; defaults to the current (April) FY" })
-  @Allow()
-  FinancialYear?: string | number;
-}
-
 export class VendorNoteDto extends VendorIdDto {
   @ApiPropertyOptional() @Allow() Note?: string;
 }
@@ -65,14 +49,7 @@ export class VendorBillingAddressDto extends VendorIdDto {
   @ApiPropertyOptional() @Allow() StateText?: string;
 }
 
-export class VendorAttachmentsDto extends OrgContextDto {
-  @ApiPropertyOptional({ type: Number }) @Allow() VendorUID?: string | number;
-}
 
-// deleteVendorAttachment — VendorUID (optional) also refreshes the vendor's primary image
-export class VendorAttachmentDeleteDto extends VendorIdDto {
-  @ApiPropertyOptional({ type: Number }) @Allow() AttachUID?: string | number;
-}
 
 // getVendorStatementTab — dates YYYY-MM-DD, default the current month
 export class VendorStatementDto extends OrgLangContextDto {

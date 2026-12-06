@@ -70,13 +70,6 @@ export class BranchesController {
     return ciSuccess(await this.branches.setHeadOffice(dto, writeContext(dto, req)));
   }
 
-  // ── CI3 function the JS does not call: migrated, hidden from Swagger ──────────
-
-  @Get("getList")
-  @ApiExcludeEndpoint()
-  async getList(@Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.branches.getList(dto.orgId, dto.langCode));
-  }
 }
 
 // Navbar branch switcher: changes the logged-in session, so it runs on the session (cookie or Bearer session token)

@@ -65,12 +65,6 @@ export class AttendanceService {
     return { Data: data, AttendanceData: data, EmployeeList: employees, HolidayDates: holidays, Month: m, Year: y, DaysInMonth: new Date(Date.UTC(y, m, 0)).getUTCDate() };
   }
 
-  // getDashboardStats — today's counts
-  async dailyStats(orgUID: number) {
-    const today = todayIn((await this.orgSettings.get(orgUID)).Timezone);
-    return { Data: await this.repo.dailyStats(orgUID, today) };
-  }
-
   // save — one record; the employee's existing record for that day is overwritten
   async saveAttendance(ctx: WriteContext, form: Form) {
     const uid = postInt(form, "AttendanceUID");

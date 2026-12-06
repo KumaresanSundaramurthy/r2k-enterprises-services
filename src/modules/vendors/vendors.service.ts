@@ -1,17 +1,11 @@
 import { Injectable } from "@nestjs/common";
-import { BALANCE_FY_START_MONTH } from "../../core/constants";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { CiValidationError } from "../../core/response/ci-response";
-import { currentFinancialYear, financialYearStartDate, monthStartDate } from "../../core/utils/financial-year";
 import { postInt } from "../../core/utils/form-values";
 import { resolveCdnUrl, toInt } from "../../common/utils/php-compat";
 import { CreditSettingsService } from "../../libraries/credit-settings/credit-settings.service";
-import { LocationService } from "../../libraries/location/location.service";
 import { VendorListDto, VendorSearchListDto } from "./dto/vendor-list.dto";
-import { VendorOpeningBalanceDto } from "./dto/vendor-write.dto";
 import { Row, VendorsRepository } from "./vendors.repository";
-
-const FORM_MODES = ["add", "edit", "clone"];
 
 // Image (a stored path) as a full CDN URL
 const withImageUrl = (row: Row): Row => (row.Image ? { ...row, Image: resolveCdnUrl(row.Image) } : row);
@@ -23,7 +17,6 @@ export class VendorsService {
     private readonly vendors: VendorsRepository,
     private readonly orgSettings: OrgSettingsService,
     private readonly creditSettings: CreditSettingsService,
-    private readonly location: LocationService
   ) {}
 
   // getVendorsPageDetails — one page of the vendor list; the CI3 JS builds the rows and pagination.
@@ -89,71 +82,6 @@ export class VendorsService {
       ShippingAddr: addresses.find((address) => address.AddressType === "Shipping") ?? null,
       Attachments: attachments,
     };
-  }
-
-  /**
-   * loadModalForm — data for the add / edit / clone form (CI3 rendered vendors/forms/modal_body.php as Html;
-   * here the values that view used, plus the country / state / city lists).
-   */
-  async getModalForm(orgUID: number, type: string, vendorUID: number, langCode: string) {
-    const formMode = FORM_MODES.includes(type) ? type : "add";
-    const countryISO2 = await this.location.orgCountryISO2(orgUID);
-    const [countries, states, cities] = await Promise.all([
-      this.location.countries(),
-      countryISO2 ? this.location.states(countryISO2) : Promise.resolve([]),
-      countryISO2 ? this.location.cities(countryISO2) : Promise.resolve([]),
-    ]);
-
-    let formData: Row | null = null;
-    let bankDetails: Row[] = [];
-    let addresses: Row[] = [];
-    if (formMode !== "add" && vendorUID > 0) {
-      formData = await this.vendors.findDetail(orgUID, vendorUID, langCode);
-      if (formData) {
-        [bankDetails, addresses] = await Promise.all([this.vendors.findBankDetails(vendorUID), this.vendors.findAddresses(vendorUID, langCode)]);
-      }
-    }
-    return {
-      FormMode: formMode,
-      FormData: formData ? withImageUrl(formData) : null,
-      BankDetails: bankDetails,
-      BillingAddr: addresses.find((address) => address.AddressType === "Billing") ?? null,
-      ShippingAddr: addresses.find((address) => address.AddressType === "Shipping") ?? null,
-      CountryInfo: countries,
-      StateData: states,
-      CityData: cities,
-      ImgData: formData?.Image ? resolveCdnUrl(formData.Image) : "",
-    };
-  }
-
-  // getVendorTags
-  async getTags(orgUID: number) {
-    return { Tags: await this.vendors.findTags(orgUID) };
-  }
-
-  // getStats — header counters of the list page (CI3 index() rendered these server-side).
-  async getStats(orgUID: number) {
-    const stats = await this.vendors.stats(orgUID, {
-      monthStart: monthStartDate(0),
-      nextMonthStart: monthStartDate(1),
-      lastMonthStart: monthStartDate(-1),
-      // CI3 counts the vendor FY from April
-      fyStart: financialYearStartDate(BALANCE_FY_START_MONTH),
-    });
-    return { Stats: stats };
-  }
-
-  // getVendorOpeningBalance — current opening/closing row plus the snapshot for one financial year.
-  async getOpeningBalance(dto: VendorOpeningBalanceDto) {
-    const vendorUID = postInt(dto, "VendorUID");
-    if (vendorUID <= 0) throw new CiValidationError("Invalid vendor.");
-    const requestedYear = postInt(dto, "FinancialYear");
-    const financialYear = requestedYear > 0 ? requestedYear : currentFinancialYear(BALANCE_FY_START_MONTH);
-    const [current, yearRow] = await Promise.all([
-      this.vendors.findOpeningBalance(dto.orgId, vendorUID),
-      this.vendors.findYearOpening(dto.orgId, vendorUID, financialYear),
-    ]);
-    return { Data: current, YearData: yearRow, FinancialYear: financialYear };
   }
 
   // getNextVendorNumber — number to pre-fill on the "new vendor" form.

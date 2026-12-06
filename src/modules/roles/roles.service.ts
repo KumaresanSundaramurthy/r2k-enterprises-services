@@ -31,11 +31,6 @@ export class RolesService {
     return { RolesList: roles, AllMainMenus: menus.main, AllSubMenus: menus.sub };
   }
 
-  // getRolesList
-  async getList(orgUID: number) {
-    return { Data: await this.repo.list(orgUID) };
-  }
-
   // getFirstRoleUID — used by the subscription pages for the admin role
   async getFirstRoleUID(orgUID: number) {
     return { RoleUID: await this.repo.firstRoleUID(orgUID) };

@@ -7,18 +7,13 @@ import { CommunicationDto } from "../../libraries/communication/communication.dt
 import { CommunicationService } from "../../libraries/communication/communication.service";
 import { CustomerFormDto } from "./dto/customer-form.dto";
 import {
-  ApplyOnAccountDto,
-  CustomerAttachmentDeleteDto,
-  CustomerAttachmentsDto,
   BillingAddressDto,
   CustomerBulkDeleteDto,
   CustomerIdDto,
   CustomerNoteDto,
-  CustomerOpeningBalanceSaveDto,
   CustomerStatusDto,
   CustomerUpdateDto,
 } from "./dto/customer-write.dto";
-import { CustomerAccountService } from "./customer-account.service";
 import { CustomerAttachmentService } from "./customer-attachment.service";
 import { CustomerCacheService } from "./customer-cache.service";
 import { CustomerExportService } from "./customer-export.service";
@@ -30,7 +25,7 @@ import { OrgContextDto, OrgLangContextDto } from "../../core/dto/org-context.dto
 import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess } from "../../core/response/ci-response";
 import { CustomerExportDto, CustomerListDto, CustomerSearchListDto, SearchCustomersDto } from "./dto/customer-list.dto";
-import { CustomerBalanceDto, CustomerOpeningBalanceDto, CustomerStatementDto } from "./dto/customer-balance.dto";
+import { CustomerStatementDto } from "./dto/customer-balance.dto";
 import { CustomersService } from "./customers.service";
 
 // Customer images arrive as CustAttachFiles[] (the CI3 FormData name) or CustAttachFiles
@@ -54,7 +49,6 @@ export class CustomersController {
   constructor(
     private readonly customersService: CustomersService,
     private readonly customerWrite: CustomerWriteService,
-    private readonly customerAccount: CustomerAccountService,
     private readonly customerProfile: CustomerProfileService,
     private readonly customerCache: CustomerCacheService,
     private readonly customerExport: CustomerExportService,
@@ -107,28 +101,6 @@ export class CustomersController {
     return ciSuccess(await this.customersService.getTypes());
   }
 
-  @Get("getCustomerOpeningBalance")
-  @ApiExcludeEndpoint()
-  @ApiOperation({ summary: "Opening / closing balance row and the opening snapshot of a financial year" })
-  async getCustomerOpeningBalance(@Query() dto: CustomerOpeningBalanceDto) {
-    return ciSuccess(await this.customersService.getOpeningBalance(dto));
-  }
-
-  @Get("getCustomerBalance")
-  @ApiExcludeEndpoint()
-  @ApiOperation({ summary: "Live balance: opening + invoiced − received − returned, with breakdown" })
-  async getCustomerBalance(@Query() dto: CustomerBalanceDto) {
-    return ciSuccess(await this.customersService.getBalance(dto));
-  }
-
-  @Post("getCustomerOnAccountBalance")
-  @ApiExcludeEndpoint()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Unapplied (on-account) payments of a customer and their total" })
-  async getCustomerOnAccountBalance(@Body() dto: CustomerBalanceDto) {
-    return ciSuccess(await this.customersService.getOnAccountBalance(dto));
-  }
-
   @Post("addCustomerData")
   @HttpCode(HttpStatus.OK)
   @AttachFiles()
@@ -174,38 +146,6 @@ export class CustomersController {
   @ApiOperation({ summary: "Activate (IsActive = 1) or deactivate (0) a customer" })
   async toggleCustomerStatus(@Body() dto: CustomerStatusDto, @Req() req: Request) {
     return ciSuccess(await this.customerWrite.setStatus(dto, writeContext(dto, req)));
-  }
-
-  @Post("saveCustomerOpeningBalance")
-  @ApiExcludeEndpoint()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Set a customer's opening balance and the financial-year snapshot" })
-  async saveCustomerOpeningBalance(@Body() dto: CustomerOpeningBalanceSaveDto, @Req() req: Request) {
-    return ciSuccess(await this.customerAccount.saveOpeningBalance(dto, writeContext(dto, req)));
-  }
-
-  @Post("updateCustomerBalance")
-  @ApiExcludeEndpoint()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Store the live balance (opening + invoiced − received − returned); CustomerUID 0 = all" })
-  async updateCustomerBalance(@Body() dto: CustomerIdDto, @Req() req: Request) {
-    return ciSuccess(await this.customerAccount.updateStoredBalances(dto, writeContext(dto, req)));
-  }
-
-  @Post("recalcBalance")
-  @ApiExcludeEndpoint()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Full closing-balance recalculation incl. credit / debit notes; CustomerUID 0 = all" })
-  async recalcBalance(@Body() dto: CustomerIdDto, @Req() req: Request) {
-    return ciSuccess(await this.customerAccount.recalculate(dto, writeContext(dto, req)));
-  }
-
-  @Post("applyOnAccountPayment")
-  @ApiExcludeEndpoint()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Apply an on-account payment to an invoice and recalculate the customer balance" })
-  async applyOnAccountPayment(@Body() dto: ApplyOnAccountDto, @Req() req: Request) {
-    return ciSuccess(await this.customerAccount.applyOnAccountPayment(dto, writeContext(dto, req)));
   }
 
   @Post("saveCustomerNote")
@@ -287,33 +227,6 @@ export class CustomersController {
   async getCustomerStatementTab(@Body() dto: CustomerStatementDto) {
     return ciSuccess(
       await this.customerProfile.getStatement(dto.orgId, Number(dto.CustomerUID ?? 0), dto.FromDate, dto.ToDate, dto.langCode)
-    );
-  }
-
-  @Get("getCustomerAttachments")
-  @ApiExcludeEndpoint()
-  @ApiOperation({ summary: "A customer's images (Attachments: AttachUID, FileName, FilePath, FileSize, SortOrder, CreatedOn, Url)" })
-  async getCustomerAttachments(@Query() dto: CustomerAttachmentsDto) {
-    return ciSuccess(await this.customerAttachments.list(dto.orgId, Number(dto.CustomerUID) || 0));
-  }
-
-  @Post("saveCustomerAttachments")
-  @ApiExcludeEndpoint()
-  @HttpCode(HttpStatus.OK)
-  @AttachFiles()
-  @ApiConsumes("multipart/form-data")
-  @ApiOperation({ summary: "Upload images (CustAttachFiles[]) for a customer: max 3 images, 3 MB in total (Message, Saved)" })
-  async saveCustomerAttachments(@Body() dto: CustomerIdDto, @UploadedFiles() files: AttachFileFields, @Req() req: Request) {
-    return ciSuccess(await this.customerAttachments.save(writeContext(dto, req), Number(dto.CustomerUID) || 0, attachedFiles(files)));
-  }
-
-  @Post("deleteCustomerAttachment")
-  @ApiExcludeEndpoint()
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Delete one customer image; the next image becomes the customer's primary image" })
-  async deleteCustomerAttachment(@Body() dto: CustomerAttachmentDeleteDto, @Req() req: Request) {
-    return ciSuccess(
-      await this.customerAttachments.deleteOne(writeContext(dto, req), Number(dto.AttachUID) || 0, Number(dto.CustomerUID) || 0)
     );
   }
 

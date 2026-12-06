@@ -161,19 +161,4 @@ export class SalesReturnsController {
     return ciSuccess(await this.returns.applyCredit(writeContext(dto, req), { ...dto }));
   }
 
-  // ── CI3 functions the JS does not call: migrated, hidden from Swagger ──────────
-
-  @Post("duplicateSalesReturn")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async duplicateSalesReturn(@Body() dto: TransChangeDto, @Req() req: Request) {
-    return ciSuccess(await this.returns.duplicate(writeContext(dto, req), { ...dto }));
-  }
-
-  @Get("getSRCancelDependencies")
-  @ApiExcludeEndpoint()
-  async getSRCancelDependencies(@Query() dto: SalesDocQueryDto) {
-    return ciSuccess(await this.returns.cancelDependencies(dto.orgId, postInt(dto, "TransUID")));
-  }
 }

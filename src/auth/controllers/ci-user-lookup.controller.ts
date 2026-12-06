@@ -1,7 +1,7 @@
 import { Controller, Get, Query, UseFilters, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiProperty, ApiTags } from "@nestjs/swagger";
-import { Transform, Type } from "class-transformer";
-import { IsInt, IsNotEmpty, IsString, Min } from "class-validator";
+import { Transform } from "class-transformer";
+import { IsNotEmpty, IsString } from "class-validator";
 import { CiServerGuard } from "../../common/guards/ci-server.guard";
 import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess } from "../../core/response/ci-response";
@@ -13,14 +13,6 @@ class UserByIdentifierDto {
   @IsString()
   @IsNotEmpty()
   identifier!: string;
-}
-
-class UserByUIDDto {
-  @ApiProperty({ type: Number, example: 1 })
-  @Type(() => Number)
-  @IsInt()
-  @Min(1)
-  UserUID!: number;
 }
 
 // User_model lookups for CI3 server code (OAuth, Signup, password changes, session / menu cache rebuilds).
@@ -40,24 +32,5 @@ export class CiUserLookupController {
   })
   async getUserByEmailOrUsername(@Query() dto: UserByIdentifierDto) {
     return ciSuccess({ Data: await this.users.findLoginUsersByIdentifier(dto.identifier) }, "Success");
-  }
-
-  @Get("getUserByUID")
-  @ApiOperation({
-    summary: "User_model::getUserByUID — the active login user ({Data: [row]} or {Data: []})",
-    description: "Needs a CI3 server token: { purpose: 'ci-server' }, at most 5 minutes.",
-  })
-  async getUserByUID(@Query() dto: UserByUIDDto) {
-    const user = await this.users.findLoginUserByUID(dto.UserUID);
-    return ciSuccess({ Data: user ? [user] : [] }, "Success");
-  }
-
-  @Get("getUserByUserInfo")
-  @ApiOperation({
-    summary: "User_model::getUserByUserInfo(['User.UserUID' => id]) — the active user, login access not required ({Data: [row]} or {Data: []})",
-    description: "Needs a CI3 server token: { purpose: 'ci-server' }, at most 5 minutes.",
-  })
-  async getUserByUserInfo(@Query() dto: UserByUIDDto) {
-    return ciSuccess({ Data: await this.users.findUserInfoByUID(dto.UserUID) }, "Success");
   }
 }

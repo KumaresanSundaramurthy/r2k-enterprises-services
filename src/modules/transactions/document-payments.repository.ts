@@ -405,14 +405,6 @@ export class DocumentPaymentsRepository extends BaseRepository {
       .update({ IsTransferredToCreditNote: 1, UpdatedBy: userUID });
   }
 
-  // refundCreditNote — the source invoice's payments that went into the note are voided
-  async cancelTransferredPayments(trx: Knex.Transaction, orgUID: number, transUID: number, userUID: number): Promise<void> {
-    await trx(PAYMENTS)
-      .where({ TransUID: transUID, OrgUID: orgUID, PartyType: "C", PaymentDirection: "In", IsDeleted: 0, IsTransferredToCreditNote: 1 })
-      .whereRaw(OWN)
-      .update({ IsCancelled: 1, UpdatedBy: userUID });
-  }
-
   // hasCNAppliedForSR
   async salesReturnCreditNoteApplied(orgUID: number, transUID: number): Promise<boolean> {
     return !!(await this.read(CREDIT_NOTES).select("CreditNoteUID").where({ SourceTransUID: transUID, SourceModuleUID: 106, OrgUID: orgUID, IsDeleted: 0, IsCancelled: 0, Status: "Applied" }).first());

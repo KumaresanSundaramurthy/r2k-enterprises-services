@@ -108,37 +108,6 @@ export class IndirectIncomeService extends EntryRecordService {
     return { Message: "Income updated successfully.", ...(await this.listAfterChange(ctx, form)) };
   }
 
-  // duplicateIncome — a Pending copy dated today
-  async duplicate(ctx: WriteContext, form: Form) {
-    const source = await this.liveRecord(ctx.orgUID, postInt(form, "IncomeUID"));
-    const created = await this.tk.db.write.transaction(async (trx) => {
-      const uid = await this.repo.insert(trx, {
-        OrgUID: ctx.orgUID,
-        BranchUID: ctx.branchUID ?? 1,
-        ModuleUID: INDIRECT_INCOME.moduleUID,
-        IncomeDate: todayDate(),
-        Amount: source.Amount,
-        TaxApplicable: phpBool(source.TaxApplicable) ? 1 : 0,
-        TaxPercentage: source.TaxPercentage ?? 0,
-        TaxAmount: source.TaxAmount,
-        NetAmount: source.NetAmount,
-        CategoryUID: source.CategoryUID,
-        Notes: source.Notes,
-        DocStatus: "Pending",
-        IsReceived: 0,
-        IsActive: 1,
-        IsDeleted: 0,
-        CreatedBy: ctx.userUID,
-        UpdatedBy: ctx.userUID,
-      });
-      const number = `INC-${String(uid).padStart(4, "0")}`;
-      await this.repo.setNumber(trx, ctx.orgUID, uid, number);
-      return { IncomeUID: uid, IncomeNumber: number };
-    });
-    await this.log(ctx, "DUPLICATE", created, `Duplicated income ${created.IncomeNumber}`);
-    return { Message: `${created.IncomeNumber} created as a duplicate.`, ...(await this.listAfterChange(ctx, form)) };
-  }
-
   // postIndirectIncomeJournal (an edit reverses the old journal first)
   private postJournal(ctx: WriteContext, incomeUID: number, incomeNumber: string, date: string, netAmount: number, reverseFirst: boolean) {
     const { journal } = this.tk;

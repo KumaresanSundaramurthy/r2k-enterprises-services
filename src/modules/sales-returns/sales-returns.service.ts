@@ -201,13 +201,6 @@ export class SalesReturnsService {
     return { Message: "Sales Return deleted successfully.", ...(await this.engine.listAfterChange(SALES_RETURN, ctx, form)) };
   }
 
-  // duplicateSalesReturn — a Draft copy dated today
-  async duplicate(ctx: WriteContext, form: Form) {
-    const copy = await this.engine.duplicate(SALES_RETURN, ctx, postInt(form, "TransUID"), "Invalid sales return.");
-    await this.log(ctx, "DUPLICATE_SALES_RETURN", copy.transUID, copy.uniqueNumber, `Duplicated sales return as ${copy.uniqueNumber}`);
-    return { Message: `Sales Return duplicated as ${copy.uniqueNumber}.`, TransUID: copy.transUID, EditURL: `/salesreturns/edit/${copy.transUID}` };
-  }
-
   /**
    * updateSalesReturnStatus — Draft → Approved / Cancelled; other saved statuses → Cancelled. Cancelling is refused
    * while the credit is applied to an invoice; a refunded return needs CancelPaymentAction (else RequiresAction with
@@ -265,14 +258,6 @@ export class SalesReturnsService {
       details: { NewStatus: status },
     });
     return { Message: messages[status] ?? "Status updated.", ...response, NewStatus: status };
-  }
-
-  // getSRCancelDependencies — credit applied to invoices and refunds received
-  async cancelDependencies(orgUID: number, transUID: number) {
-    if (transUID <= 0) throw new CiValidationError("Invalid sales return.");
-    const ret = await this.engine.document(SALES_RETURN, orgUID, transUID);
-    const [credit, refunded] = await Promise.all([this.creditApplied(orgUID, ret), this.payments.repo.refundedTotal(orgUID, transUID)]);
-    return { HasCreditApplied: credit > 0, CreditAmount: credit, HasRefunds: refunded > 0, RefundAmount: refunded };
   }
 
   // getInvoiceItems — an invoice's lines with ReturnedQty / RemainingQty (the return being edited left out)

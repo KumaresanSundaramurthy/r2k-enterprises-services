@@ -105,11 +105,6 @@ export class StockAdjustDto extends OrgUserBranchContextDto {
   @ApiPropertyOptional() @Allow() Notes?: string;
 }
 
-export class AdjustmentDto extends OrgUserBranchContextDto {
-  @ApiProperty({ type: Number }) @Allow() AdjUID?: string | number;
-  @ApiPropertyOptional({ description: "updateAdj: the new remarks" }) @Allow() Notes?: string;
-}
-
 export class LedgerRemarksDto extends OrgUserBranchContextDto {
   @ApiProperty({ type: Number }) @Allow() LedgerUID?: string | number;
   @ApiPropertyOptional() @Allow() Remarks?: string;

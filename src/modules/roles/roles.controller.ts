@@ -122,14 +122,6 @@ export class RolesController {
     return ciSuccess(await this.roles.delete(postInt(dto, "RoleUID"), writeContext(dto, req)));
   }
 
-  // ── CI3 function the JS does not call: migrated, hidden from Swagger ──────────
-
-  @Get("getRolesList")
-  @ApiExcludeEndpoint()
-  async getRolesList(@Query() dto: OrgContextDto) {
-    return ciSuccess(await this.roles.getList(dto.orgId));
-  }
-
   // Roles_model::getFirstRoleUID — called by CI3's Subscription / Subscriptionrenew (no user logged in: send the ci-server token)
   @Get("getFirstRoleUID")
   @ApiOperation({ summary: "The organisation's first (admin) role: {RoleUID} — lowest RoleUID of its own, not deleted; 0 when none" })

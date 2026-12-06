@@ -111,27 +111,6 @@ export class InventoryService {
     return { Message: adjType === "IN" ? "Stock added successfully." : "Stock removed successfully.", Stats: await this.repo.stats(orgUID) };
   }
 
-  // updateAdj — only the remarks of an adjustment can change
-  async updateAdjustment(ctx: WriteContext, form: Form) {
-    const adjUID = postInt(form, "AdjUID");
-    await this.liveAdjustment(ctx.orgUID, adjUID);
-    await this.repo.updateAdjustment(null, ctx.orgUID, adjUID, { Notes: postString(form, "Notes") || null, UpdatedBy: ctx.userUID });
-    return { Message: "Remarks updated successfully." };
-  }
-
-  // deleteAdj — reverses its stock movement, soft-deletes it, then reverses its journal
-  async deleteAdjustment(ctx: WriteContext, form: Form) {
-    const adjUID = postInt(form, "AdjUID");
-    const adjustment = await this.liveAdjustment(ctx.orgUID, adjUID);
-    await this.db.write.transaction(async (trx) => {
-      await this.stockLedger.reverse(trx, ctx.orgUID, adjUID, MANUAL_ADJUSTMENT_MODULE, ctx.userUID);
-      await this.repo.updateAdjustment(trx, ctx.orgUID, adjUID, { IsDeleted: 1, IsActive: 0, UpdatedBy: ctx.userUID });
-    });
-    await this.journal.postAfterSave(`StockAdjustment ${adjUID} reversal`, (trx) => this.journal.reverse(trx, ctx.orgUID, "StockAdjustment", adjUID, ctx.userUID));
-    await this.productCache.refreshProduct(ctx.orgUID, Number(adjustment.ProductUID));
-    return { Message: "Stock adjustment deleted successfully.", Stats: await this.repo.stats(ctx.orgUID) };
-  }
-
   // updateLedgerRemarks — remarks on any of the organisation's stock movements
   async updateLedgerRemarks(ctx: WriteContext, form: Form) {
     const ledgerUID = postInt(form, "LedgerUID");
@@ -192,10 +171,4 @@ export class InventoryService {
     });
   }
 
-  private async liveAdjustment(orgUID: number, adjUID: number) {
-    if (adjUID <= 0) throw new CiValidationError("Invalid adjustment.");
-    const adjustment = await this.repo.adjustment(orgUID, adjUID);
-    if (!adjustment) throw new CiValidationError("Adjustment not found or access denied.");
-    return adjustment;
-  }
 }

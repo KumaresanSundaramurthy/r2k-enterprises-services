@@ -46,7 +46,6 @@ import { HrmsModule } from "./modules/hrms/hrms.module";
 import { RentalModule } from "./modules/rental/rental.module";
 import { UserPreferencesModule } from "./modules/user-preferences/user-preferences.module";
 import { AssistantModule } from "./modules/assistant/assistant.module";
-import { BarcodeConfigModule } from "./modules/barcode-config/barcode-config.module";
 import { AccountingModule } from "./modules/accounting/accounting.module";
 import { DocModule } from "./modules/doc/doc.module";
 import { ReportsModule } from "./modules/reports/reports.module";
@@ -96,7 +95,6 @@ import { SignupModule } from "./modules/signup/signup.module";
     RentalModule,
     UserPreferencesModule,
     AssistantModule,
-    BarcodeConfigModule,
     AccountingModule,
     DocModule,
     ReportsModule,

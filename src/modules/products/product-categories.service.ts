@@ -37,11 +37,6 @@ export class ProductCategoriesService {
     return { Data: result.rows, TotalCount: result.totalCount, PageNo: page, RowLimit: rowLimit, UIDs: result.rows.map((row) => row.CategoryUID) };
   }
 
-  // getAllCategories — CI3 rendered the category filter box (catgfilter view); here its data
-  async getAll(orgUID: number, langCode: string) {
-    return { Message: "Retrieved Successfully", Categories: await this.masters.findCategories(orgUID, langCode) };
-  }
-
   // getCategoryOptions — { uid, name } options
   async getOptions(orgUID: number, langCode: string) {
     const rows = await this.masters.findCategories(orgUID, langCode);

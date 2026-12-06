@@ -16,7 +16,6 @@ import {
   EducationIdDto,
   EmergencyContactDto,
   EmergencyContactIdDto,
-  ExpenseAttachmentDto,
   ExpenseAttachmentIdDto,
   ExpenseFormDto,
   ExpenseIdDto,
@@ -105,15 +104,6 @@ export class ProfileController {
     return ciSuccess(await this.profile.deleteExpenseAttachment(writeContext(dto, req), postInt(dto, "ExpenseUID"), postInt(dto, "AttachUID")));
   }
 
-  // ── CI3 function the JS does not call: migrated, hidden from Swagger ──────────
-
-  @Post("saveExpenseAttachment")
-  @HttpCode(HttpStatus.OK)
-  @AcceptFiles("AttachFile")
-  @ApiExcludeEndpoint()
-  async saveExpenseAttachment(@Body() dto: ExpenseAttachmentDto, @UploadedFiles() files: FileFields, @Req() req: Request) {
-    return ciSuccess(await this.profile.addExpenseAttachment(writeContext(dto, req), postInt(dto, "ExpenseUID"), filesOf(files, "AttachFile")[0]));
-  }
 }
 
 // Signatures tab of the profile page and the signature picker of the transaction forms

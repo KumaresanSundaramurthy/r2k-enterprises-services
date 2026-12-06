@@ -10,7 +10,7 @@ import { CiFormValidator, FieldRules } from "../../core/validation/ci-form-valid
 import { phpRound, toInt } from "../../common/utils/php-compat";
 import { AuditLogService } from "../../libraries/audit-log/audit-log.service";
 import { ProductListFilterDto } from "./dto/product-list.dto";
-import { ComboFormDto, ComboIdDto, ProductBulkDeleteDto, ProductFormDto, ProductIdDto, ProductStatusDto, RecalcStockDto } from "./dto/product-write.dto";
+import { ComboFormDto, ProductBulkDeleteDto, ProductFormDto, ProductIdDto, ProductStatusDto } from "./dto/product-write.dto";
 import { ProductAttachmentService, UploadedFile } from "./product-attachment.service";
 import { ProductCacheService } from "./product-cache.service";
 import { ProductItemsService } from "./product-items.service";
@@ -386,49 +386,6 @@ export class ProductWriteService {
       Object.assign(result, { Data: page.Data, TotalCount: page.TotalCount, PageNo: page.PageNo, RowLimit: page.RowLimit, Stats: await this.itemsRead.getStats(ctx.orgUID) });
     }
     return result;
-  }
-
-  // deleteComboItem — soft-deletes the combo and its components
-  async deleteCombo(dto: ComboIdDto, ctx: WriteContext) {
-    const comboUID = postInt(dto, "ComboUID");
-    if (!comboUID) throw new CiValidationError("Invalid combo item.");
-    const before = await this.products.findDetail(ctx.orgUID, comboUID, "en", true);
-    await this.db.transaction(async (trx) => {
-      await trx("Products.ProductTbl").where({ ProductUID: comboUID, OrgUID: ctx.orgUID, IsComposite: 1 }).update({ IsDeleted: 1, UpdatedBy: ctx.userUID });
-      await this.products.softDeleteBOM(trx, comboUID, ctx.userUID);
-    });
-    await this.cache.removeProducts(ctx.orgUID, [comboUID]);
-    await this.audit.log(ctx, {
-      action: "DELETE_COMBO_ITEM",
-      entityType: "ComboItem",
-      entityUID: comboUID,
-      entityRef: before?.ItemName ?? "",
-      summary: `Deleted combo item #${comboUID}`,
-      module: "Products",
-      category: "MASTER",
-      oldValues: before ?? {},
-    });
-    return { Message: "Combo item deleted successfully" };
-  }
-
-  // recalcStock — available quantity = opening + ledger IN − OUT, for one product or every product (then the cache)
-  async recalcStock(dto: RecalcStockDto, ctx: WriteContext) {
-    const productUID = postInt(dto, "ProductUID");
-    const rows = await this.products.stockData(ctx.orgUID, productUID);
-    if (productUID > 0) {
-      const [stock] = rows;
-      if (!stock) throw new CiValidationError("Product not found.");
-      const quantity = phpRound(stock.OpeningQty + stock.SumIn - stock.SumOut, AMOUNT_DECIMALS);
-      await this.products.setAvailableQty(ctx.orgUID, productUID, quantity);
-      await this.cache.refreshProduct(ctx.orgUID, productUID);
-      return { Message: "Stock recalculated successfully.", RecalcQty: quantity, OpeningQty: stock.OpeningQty, SumIn: stock.SumIn, SumOut: stock.SumOut };
-    }
-    if (rows.length === 0) throw new CiValidationError("No products found for this organisation.");
-    for (const stock of rows) {
-      await this.products.setAvailableQty(ctx.orgUID, stock.ProductUID, phpRound(stock.OpeningQty + stock.SumIn - stock.SumOut, AMOUNT_DECIMALS));
-    }
-    await this.cache.syncProducts(ctx.orgUID);
-    return { Message: `${rows.length} product(s) stock recalculated and cache refreshed.`, Count: rows.length };
   }
 
   // ProductTbl row from the form (CI3 buildProductFormData); Tamil name / description stored in English

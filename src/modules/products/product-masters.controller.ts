@@ -110,13 +110,6 @@ export class ProductCategoriesController {
     return ciSuccess(await this.categories.syncCache(dto.orgId));
   }
 
-  // ── CI3 function the JS does not call: migrated, hidden from Swagger ──────────
-
-  @Get("getAllCategories")
-  @ApiExcludeEndpoint()
-  async getAllCategories(@Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.categories.getAll(dto.orgId, dto.langCode));
-  }
 }
 
 // Brands tab of the CI3 Products page
@@ -177,11 +170,6 @@ export class ProductBrandsController {
     return ciSuccess(await this.brands.syncCache(dto.orgId));
   }
 
-  @Get("retrieveBrandDetails")
-  @ApiOperation({ summary: "Brand details with its images (Data, Attachments)" })
-  async retrieveBrandDetails(@Query() dto: BrandQueryDto) {
-    return ciSuccess(await this.brands.getDetail(dto.orgId, postInt(dto, "BrandUID")));
-  }
 }
 
 // Sizes tab of the CI3 Products page and the size picker of the product form

@@ -12,7 +12,6 @@ import { TransChangeDto, TransPageDataDto } from "../transactions/transaction-fo
 import { AcceptDocumentFiles, paymentFiles } from "./purchase-files";
 import { PurchasePaymentsService } from "./purchase-payments.service";
 import {
-  ApplyDebitNoteDto,
   DebitNoteIdDto,
   DebitNotesListDto,
   PurchaseDeleteDto,
@@ -22,7 +21,6 @@ import {
   PurchaseStatusDto,
   PurchaseDocQueryDto,
   VendorIdQueryDto,
-  VendorPaymentsListDto,
 } from "./purchases.dto";
 import { PurchasesService } from "./purchases.service";
 
@@ -129,13 +127,6 @@ export class PurchasesController {
     return ciSuccess(await this.payments.deleteDebitNote(writeContext(dto, req), { ...dto }));
   }
 
-  @Get(["getPurchasePaymentsPageDetails", "getPurchasePaymentsPageDetails/:pageNo"])
-  @ApiParam({ name: "pageNo", required: false, description: "1-based page number (or PageNo in the query)" })
-  @ApiOperation({ summary: "Purchase Payments page: payments made to vendors (Data, TotalCount, PageNo, RowLimit, Totals)" })
-  async getPurchasePaymentsPageDetails(@Param("pageNo") pageNo: string | undefined, @Query() dto: VendorPaymentsListDto) {
-    return ciSuccess(await this.payments.paymentsPage(dto.orgId, Number(pageNo ?? dto.PageNo) || 1, postInt(dto, "RowLimit") || undefined, dto.Filter ?? {}));
-  }
-
   @Get("getPaymentAttachments")
   @ApiOperation({ summary: "Files of a bill's payments, each with the payment's mode, amount and number (Attachments)" })
   async getPaymentAttachments(@Query() dto: PurchaseDocQueryDto) {
@@ -152,11 +143,5 @@ export class PurchasesController {
     return ciSuccess(await this.purchases.duplicate(writeContext(dto, req), { ...dto }));
   }
 
-  @Post("applyDebitNote")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async applyDebitNote(@Body() dto: ApplyDebitNoteDto, @Req() req: Request) {
-    return ciSuccess(await this.payments.applyDebitNote(writeContext(dto, req), { ...dto }));
-  }
+
 }

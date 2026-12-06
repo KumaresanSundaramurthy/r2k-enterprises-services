@@ -30,42 +30,6 @@ export class CustomerAttachmentService {
     private readonly audit: AuditLogService
   ) {}
 
-  async list(orgUID: number, customerUID: number) {
-    if (customerUID <= 0) throw new CiValidationError("Invalid customer.");
-    return { Attachments: await this.customers.findAttachments(orgUID, customerUID) };
-  }
-
-  // saveCustomerAttachments — uploads more images for an existing customer
-  async save(ctx: WriteContext, customerUID: number, files: UploadedFile[]) {
-    if (customerUID <= 0) throw new CiValidationError("Invalid customer.");
-    await this.requireCustomer(ctx.orgUID, customerUID);
-    const saved = await this.apply(ctx, customerUID, "", files);
-    await this.refreshCache(ctx.orgUID, customerUID);
-    return { Message: `${saved.length} image(s) saved.`, Saved: saved };
-  }
-
-  // deleteCustomerAttachment
-  async deleteOne(ctx: WriteContext, attachUID: number, customerUID: number) {
-    if (attachUID <= 0) throw new CiValidationError("Invalid attachment.");
-    if (customerUID > 0) await this.requireCustomer(ctx.orgUID, customerUID);
-    await this.customers.softDeleteAttachments(ctx.orgUID, Math.max(customerUID, 0), [attachUID], ctx.userUID);
-    if (customerUID > 0) {
-      await this.syncPrimaryImage(ctx, customerUID);
-      await this.refreshCache(ctx.orgUID, customerUID);
-    }
-    await this.audit.log(ctx, {
-      action: "DELETE_CUSTOMER_ATTACHMENT",
-      entityType: "Customer",
-      entityUID: customerUID,
-      details: { attachUID },
-      summary: `Deleted attachment #${attachUID} for customer #${customerUID}`,
-      module: "Customers",
-      category: "MASTER",
-      oldValues: { attachUID },
-    });
-    return { Message: "Attachment deleted." };
-  }
-
   /**
    * _handleCustomerAttachments — deletes the listed attachments, uploads the new images that fit
    * (allowed type, free slots, total size) and updates the customer's Image. Files that fail to

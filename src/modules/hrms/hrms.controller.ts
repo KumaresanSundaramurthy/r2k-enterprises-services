@@ -19,16 +19,13 @@ import {
   DepartmentIdDto,
   DesignationFormDto,
   DesignationIdDto,
-  EmployeeAdvancesQueryDto,
   HolidayFormDto,
   HolidayIdDto,
   MonthQueryDto,
   PayrollEmployeesDto,
-  PayrollExistsQueryDto,
   PayrollIdDto,
   PayrollSaveDto,
   PayrollStatusDto,
-  PayrollUIDQueryDto,
 } from "./hrms.dto";
 import { HrmsMastersService } from "./hrms-masters.service";
 import { PayrollService } from "./payroll.service";
@@ -50,12 +47,6 @@ export class DepartmentsController {
   @ApiOperation({ summary: `One list page — the org's and the system departments; Filter JSON { SearchAllData } (${LIST})` })
   async getPageDetails(@Param("pageNo") pageNo: string | undefined, @Query() dto: HrmsListDto) {
     return ciSuccess(await this.masters.masterPage("department", dto.orgId, pageOf(pageNo, dto), rowLimitOf(dto), filterOf(dto.Filter)));
-  }
-
-  @Get("getList")
-  @ApiOperation({ summary: "Active departments for dropdowns (Data: [{ DepartmentUID, DepartmentName }])" })
-  async getList(@Query() dto: OrgContextDto) {
-    return ciSuccess(await this.masters.masterList("department", dto.orgId));
   }
 
   @Post("save")
@@ -89,12 +80,6 @@ export class DesignationsController {
   @ApiOperation({ summary: `One list page — the org's and the system designations; Filter JSON { SearchAllData } (${LIST})` })
   async getPageDetails(@Param("pageNo") pageNo: string | undefined, @Query() dto: HrmsListDto) {
     return ciSuccess(await this.masters.masterPage("designation", dto.orgId, pageOf(pageNo, dto), rowLimitOf(dto), filterOf(dto.Filter)));
-  }
-
-  @Get("getList")
-  @ApiOperation({ summary: "Active designations for dropdowns (Data: [{ DesignationUID, DesignationName }])" })
-  async getList(@Query() dto: OrgContextDto) {
-    return ciSuccess(await this.masters.masterList("designation", dto.orgId));
   }
 
   @Post("save")
@@ -173,12 +158,6 @@ export class AttendanceController {
   @ApiOperation({ summary: "Monthly grid: Data (= AttendanceData), EmployeeList, HolidayDates, Month, Year, DaysInMonth" })
   async getMonthlyData(@Query() dto: MonthQueryDto) {
     return ciSuccess(await this.attendance.monthly(dto.orgId, Number(dto.Month) || 0, Number(dto.Year) || 0));
-  }
-
-  @Get("getDashboardStats")
-  @ApiOperation({ summary: "Today's counts (Data: PresentCount, AbsentCount, LeaveCount, HalfDayCount, MarkedCount)" })
-  async getDashboardStats(@Query() dto: OrgContextDto) {
-    return ciSuccess(await this.attendance.dailyStats(dto.orgId));
   }
 
   @Post("save")
@@ -333,25 +312,6 @@ export class PayrollController {
     return ciSuccess(await this.payroll.payrollDetail(dto.orgId, payrollUID));
   }
 
-  // ── Payroll_model functions called by the CI3 app ─────────────────────────────
-
-  @Get("getPayrollByUID")
-  @ApiOperation({ summary: "Payroll_model::getPayrollByUID — the run (every column), not deleted: {Data: row or null}" })
-  async getPayrollByUID(@Query() dto: PayrollUIDQueryDto) {
-    return ciSuccess(await this.payroll.getPayrollByUID(dto.orgId, Number(dto.PayrollUID) || 0));
-  }
-
-  @Get("getPayrollExists")
-  @ApiOperation({ summary: "Payroll_model::getPayrollExists — the branch's live run for the month: {Data: {PayrollUID, PayrollStatus} or null}" })
-  async getPayrollExists(@Query() dto: PayrollExistsQueryDto) {
-    return ciSuccess(await this.payroll.getPayrollExists(dto.orgId, Number(dto.branchId) || 0, Number(dto.Month) || 0, Number(dto.Year) || 0));
-  }
-
-  @Get("getUnsettledAdvances")
-  @ApiOperation({ summary: "Payroll_model::getUnsettledAdvances — the employee's approved advances with a balance, oldest first: {Data: [{AdvanceUID, BalancePending}]}" })
-  async getUnsettledAdvances(@Query() dto: EmployeeAdvancesQueryDto) {
-    return ciSuccess(await this.payroll.getUnsettledAdvances(dto.orgId, Number(dto.EmployeeUID) || 0));
-  }
 }
 
 /** CI3 Payslips controller. */

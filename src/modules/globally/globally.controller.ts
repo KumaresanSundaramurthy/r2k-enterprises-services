@@ -77,12 +77,6 @@ export class GloballyController {
     return ciSuccess(await this.globally.getTimezones());
   }
 
-  @Get("getCityofCountry")
-  @ApiOperation({ summary: "Every city of a country (Data: id, name, state_code)" })
-  async getCityofCountry(@Query() dto: CountryCodeQueryDto) {
-    return ciSuccess(await this.globally.getCityofCountry(String(dto.CountryCode ?? "")));
-  }
-
   @Get("getSingleRow")
   @ApiOperation({
     summary: "Global_model::getSingleRow — first row matching `where` ({Data: row or null})",
@@ -90,18 +84,6 @@ export class GloballyController {
   })
   async getSingleRow(@Query() dto: SingleRowQueryDto) {
     return ciSuccess(await this.globally.getSingleRow(dto.orgId, dto.dbName, dto.table, dto.where, dto.select));
-  }
-
-  @Get("getTaxDetailsInfo")
-  @ApiOperation({ summary: "GST rates (Data: TaxDetailsUID, TaxName, Percentage, CGST, SGST, IGST, UpdatedOn)" })
-  async getTaxDetailsInfo() {
-    return ciSuccess(await this.globally.getTaxDetailsInfo());
-  }
-
-  @Get("getStorageTypeData")
-  @ApiOperation({ summary: "Storage types (Data: StorageTypeUID, Name, UpdatedOn)" })
-  async getStorageTypeData() {
-    return ciSuccess(await this.globally.getStorageTypeData());
   }
 
   @Get("fetchGstinDetails")

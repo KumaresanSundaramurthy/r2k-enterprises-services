@@ -1,6 +1,5 @@
 import { Module } from "@nestjs/common";
 import { CustomersModule } from "../customers/customers.module";
-import { PaymentBanksService } from "./payment-banks.service";
 import { PaymentReceiptService } from "./payment-receipt.service";
 import { PaymentRecordsController } from "./payment-records.controller";
 import { PaymentRecordsRepository } from "./payment-records.repository";
@@ -12,7 +11,7 @@ import { PaymentWritesRepository } from "./payment-writes.repository";
 @Module({
   imports: [CustomersModule],
   controllers: [PaymentRecordsController],
-  providers: [PaymentRecordsService, PaymentRecordsRepository, PaymentWriteService, PaymentWritesRepository, PaymentReceiptService, PaymentBanksService],
+  providers: [PaymentRecordsService, PaymentRecordsRepository, PaymentWriteService, PaymentWritesRepository, PaymentReceiptService],
   exports: [PaymentRecordsRepository],
 })
 export class PaymentRecordsModule {}

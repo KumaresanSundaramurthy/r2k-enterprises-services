@@ -160,14 +160,6 @@ export class InvoicesController {
 
   // ── CI3 functions the JS does not call: migrated, hidden from Swagger ──────────
 
-  @Post("duplicateInvoice")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async duplicateInvoice(@Body() dto: TransChangeDto, @Req() req: Request) {
-    return ciSuccess(await this.invoices.duplicate(writeContext(dto, req), { ...dto }));
-  }
-
   @Post("applyCreditNote")
   @HttpCode(HttpStatus.OK)
   @AcceptForm()
@@ -176,11 +168,4 @@ export class InvoicesController {
     return ciSuccess(await this.invoices.applyCreditNote(writeContext(dto, req), { ...dto }));
   }
 
-  @Post("refundCreditNote")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async refundCreditNote(@Body() dto: CreditNoteActionDto, @Req() req: Request) {
-    return ciSuccess(await this.invoices.refundCreditNote(writeContext(dto, req), { ...dto }));
-  }
 }

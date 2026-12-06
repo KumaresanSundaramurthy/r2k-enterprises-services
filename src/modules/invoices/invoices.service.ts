@@ -403,12 +403,6 @@ export class InvoicesService {
     return { Message: `${existing.DocStatus === "Draft" ? "Draft invoice" : "Invoice"} deleted successfully.`, ...(await this.engine.listAfterChange(INVOICE, ctx, form)) };
   }
 
-  // duplicateInvoice — a Draft copy dated today; EditURL is its edit link
-  async duplicate(ctx: WriteContext, form: Form) {
-    const copy = await this.engine.duplicate(INVOICE, ctx, postInt(form, "TransUID"), "Invalid invoice.");
-    return { Message: `Invoice duplicated as ${copy.uniqueNumber}.`, TransUID: copy.transUID, EditURL: `/invoices/${copy.token}/edit` };
-  }
-
   /**
    * updateInvoiceStatus — Draft → Issued / Cancelled; Issued → Paid / Partial / Cancelled; Partial → Paid / Cancelled;
    * Paid → Cancelled. Cancelling is refused while an advance, on-account credit or credit note is involved or a sales
@@ -491,20 +485,6 @@ export class InvoicesService {
     await this.effects.recalcCustomer(ctx, Number(applied.note.PartyUID));
     await this.notes.logApplied(ctx, applied.note, targetUID, applied.paymentUID);
     return { Message: "Credit note applied successfully.", Data: { paymentUID: applied.paymentUID } };
-  }
-
-  // refundCreditNote — a Pending note paid back to the customer
-  async refundCreditNote(ctx: WriteContext, form: Form) {
-    const creditNoteUID = postInt(form, "CreditNoteUID");
-    if (creditNoteUID <= 0) throw new CiValidationError("Credit note ID is required.");
-    const note = await this.notes.repo.transaction((trx) => this.notes.refund(trx, ctx, creditNoteUID));
-    await this.effects.recalcCustomer(ctx, Number(note.PartyUID));
-    const number = String(note.CreditNoteNumber ?? "");
-    await this.notes.log(ctx, "REFUND_CREDIT_NOTE", creditNoteUID, number, `Credit Note ${number || `#${creditNoteUID}`} refunded to customer`, "Invoices", {
-      amount: Number(note.Amount),
-      sourceTransUID: Number(note.SourceTransUID),
-    });
-    return { Message: "Credit note marked as refunded." };
   }
 
   // cancelCreditNote — a Pending / Applied note goes back to Pending with its application cleared

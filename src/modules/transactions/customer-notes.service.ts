@@ -174,15 +174,6 @@ export class CustomerNotesService {
     });
   }
 
-  // refundCreditNote — the organisation pays a Pending note back: Refunded, and the payments that went into it are voided
-  async refund(trx: Knex.Transaction, ctx: WriteContext, creditNoteUID: number): Promise<Row> {
-    const note = await this.repo.creditNote(ctx.orgUID, creditNoteUID, false, trx);
-    if (!note || note.Status !== "Pending") throw new CiValidationError("Credit note not found or already used.");
-    await this.repo.updateCreditNote(trx, ctx.orgUID, creditNoteUID, { Status: "Refunded", Notes: "Refunded to customer", UpdatedBy: ctx.userUID });
-    await this.repo.cancelTransferredPayments(trx, ctx.orgUID, Number(note.SourceTransUID), ctx.userUID);
-    return note;
-  }
-
   log(ctx: WriteContext, action: string, entityUID: number, entityRef: string | null, summary: string, module: string, details: Record<string, unknown>) {
     return this.audit.log(ctx, { action, entityType: "CreditNote", entityUID, entityRef: entityRef ?? "", summary, module, category: "TRANSACTION", details });
   }

@@ -10,18 +10,14 @@ import { postInt } from "../../core/utils/form-values";
 import { BomSearchDto, DropdownCacheDto, ProductListDto } from "./dto/product-list.dto";
 import {
   ComboFormDto,
-  ComboIdDto,
   ComboQueryDto,
-  EntityAttachmentDeleteDto,
   EntityAttachmentsDto,
-  EntityAttachmentsSaveDto,
   ItemQueryDto,
   ProductBulkDeleteDto,
   ProductFormDto,
   ProductIdDto,
   ProductQueryDto,
   ProductStatusDto,
-  RecalcStockDto,
 } from "./dto/product-write.dto";
 import { ProductAttachmentService } from "./product-attachment.service";
 import { ProductCacheService } from "./product-cache.service";
@@ -201,43 +197,4 @@ export class ProductItemsController {
     return ciSuccess(await this.attachments.list(dto.orgId, dto.EntityType, postInt(dto, "EntityUID")));
   }
 
-  // ── CI3 functions the JS does not call: migrated, hidden from Swagger ─────────
-
-  @Get("getRentalConfig")
-  @ApiExcludeEndpoint()
-  async getRentalConfig(@Query() dto: ProductQueryDto) {
-    return ciSuccess(await this.items.getRentalConfig(dto.orgId, postInt(dto, "ProductUID")));
-  }
-
-  @Post("deleteComboItem")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async deleteComboItem(@Body() dto: ComboIdDto, @Req() req: Request) {
-    return ciSuccess(await this.writes.deleteCombo(dto, writeContext(dto, req)));
-  }
-
-  @Post("recalcStock")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async recalcStock(@Body() dto: RecalcStockDto, @Req() req: Request) {
-    return ciSuccess(await this.writes.recalcStock(dto, writeContext(dto, req)));
-  }
-
-  @Post("saveAttachments")
-  @HttpCode(HttpStatus.OK)
-  @AcceptFiles("Attachments")
-  @ApiExcludeEndpoint()
-  async saveAttachments(@Body() dto: EntityAttachmentsSaveDto, @UploadedFiles() files: FileFields, @Req() req: Request) {
-    return ciSuccess(await this.attachments.save(writeContext(dto, req), dto.EntityType, postInt(dto, "EntityUID"), filesOf(files, "Attachments")));
-  }
-
-  @Post("deleteAttachment")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async deleteAttachment(@Body() dto: EntityAttachmentDeleteDto, @Req() req: Request) {
-    return ciSuccess(await this.attachments.deleteOne(writeContext(dto, req), postInt(dto, "AttachUID"), dto.EntityType, postInt(dto, "EntityUID")));
-  }
 }

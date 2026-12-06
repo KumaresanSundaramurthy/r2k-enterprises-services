@@ -68,12 +68,6 @@ export class ProductItemsService {
     };
   }
 
-  // getRentalConfig
-  async getRentalConfig(orgUID: number, productUID: number) {
-    if (!productUID) throw new CiValidationError("Invalid product");
-    return { Config: await this.products.findRentalConfig(orgUID, productUID) };
-  }
-
   // getItemsForBOM — combo component search (items only)
   async itemsForBOM(orgUID: number, search: string | undefined, langCode: string) {
     return { Items: await this.products.itemsForBOM(orgUID, (search ?? "").trim(), langCode) };

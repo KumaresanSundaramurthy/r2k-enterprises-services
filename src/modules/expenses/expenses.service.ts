@@ -157,40 +157,6 @@ export class ExpensesService extends EntryRecordService {
     return { Message: "Expense updated successfully.", RedirectURL: "/expenses" };
   }
 
-  // duplicateExpense — a Pending copy dated today (amounts, tax / TDS flags, category and notes)
-  async duplicate(ctx: WriteContext, form: Form) {
-    const source = await this.liveRecord(ctx.orgUID, postInt(form, "ExpenseUID"));
-    const created = await this.tk.db.write.transaction(async (trx) => {
-      const newUID = await this.repo.insert(trx, {
-        OrgUID: ctx.orgUID,
-        BranchUID: ctx.branchUID ?? 1,
-        ModuleUID: EXPENSE.moduleUID,
-        ExpenseDate: todayDate(),
-        Amount: source.Amount,
-        TaxApplicable: phpBool(source.TaxApplicable) ? 1 : 0,
-        TaxPercentage: source.TaxPercentage ?? 0,
-        TaxAmount: source.TaxAmount,
-        TDSApplicable: phpBool(source.TDSApplicable) ? 1 : 0,
-        TDSPercentage: source.TDSPercentage ?? 0,
-        TDSAmount: source.TDSAmount,
-        NetAmount: source.NetAmount,
-        CategoryUID: source.CategoryUID,
-        Notes: source.Notes,
-        DocStatus: "Pending",
-        IsPaid: 0,
-        IsActive: 1,
-        IsDeleted: 0,
-        CreatedBy: ctx.userUID,
-        UpdatedBy: ctx.userUID,
-      });
-      const number = `EXP-${String(newUID).padStart(4, "0")}`;
-      await this.repo.setNumber(trx, ctx.orgUID, newUID, number);
-      return { ExpenseUID: newUID, ExpenseNumber: number };
-    });
-    await this.log(ctx, "DUPLICATE", created, `Duplicated expense ${created.ExpenseNumber}`);
-    return { Message: `${created.ExpenseNumber} created as a duplicate.`, ...(await this.listAfterChange(ctx, form)) };
-  }
-
   // recordPayment: the vendor's payment journals are back-filled and its cache refreshed
   protected async afterPayment(ctx: WriteContext, record: Row): Promise<void> {
     const vendorUID = Number(record.VendorUID) || 0;

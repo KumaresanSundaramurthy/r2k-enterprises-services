@@ -107,13 +107,4 @@ export class SalesOrdersController {
     return ciSuccess(await this.orders.updateStatus(writeContext(dto, req), { ...dto }));
   }
 
-  // ── CI3 functions the JS does not call: migrated, hidden from Swagger ──────────
-
-  @Post("duplicateSalesOrder")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async duplicateSalesOrder(@Body() dto: TransChangeDto, @Req() req: Request) {
-    return ciSuccess(await this.orders.duplicate(writeContext(dto, req), { ...dto }));
-  }
 }

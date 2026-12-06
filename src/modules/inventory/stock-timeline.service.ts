@@ -1,16 +1,11 @@
 import { Injectable } from "@nestjs/common";
 import { phpDate } from "../../common/utils/php-compat";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
-import { buildDateRange } from "../../core/utils/date-range";
 import { ExportResult, ExportService, ExportType } from "../../libraries/export/export.service";
-import { InventoryRepository } from "./inventory.repository";
 import { MANUAL_ADJUSTMENT_MODULE } from "./inventory.service";
 import { StockTimelineRepository, TimelineFilter } from "./stock-timeline.repository";
 
 type Row = Record<string, unknown>;
-
-// Users.UserPreferencesTbl key of the page's saved date filter (CI3 getDateFilterPreference('inventory'))
-const DATE_PREFERENCE = "df_inventory";
 
 // Source column of the export, by the movement's module
 const MODULE_LABELS: Record<number, string> = {
@@ -33,32 +28,9 @@ const showDate = (ymd: unknown, format: string) => (ymd ? phpDate(format, new Da
 export class StockTimelineService {
   constructor(
     private readonly repo: StockTimelineRepository,
-    private readonly inventory: InventoryRepository,
     private readonly orgSettings: OrgSettingsService,
     private readonly exporter: ExportService
   ) {}
-
-  // timelinePage — category filter and the saved date range (default this month)
-  async getPageData(orgUID: number, branchUID: number, userUID: number) {
-    const [settings, saved, categories, format] = await Promise.all([
-      this.orgSettings.get(orgUID),
-      this.repo.preference(orgUID, branchUID, userUID, DATE_PREFERENCE),
-      this.inventory.categories(orgUID),
-      this.repo.listDateFormat(orgUID),
-    ]);
-    const range = buildDateRange(saved || "this_month", settings.Timezone);
-    return {
-      Categories: categories,
-      RowLimit: settings.RowLimit,
-      DefaultFilter: { DateFrom: range.from, DateTo: range.to },
-      SavedDateRange: range.range,
-      SavedDateLabel: range.label,
-      SavedDateFrom: range.from,
-      SavedDateTo: range.to,
-      SavedDateFromDisplay: showDate(range.from, format),
-      SavedDateToDisplay: showDate(range.to, format),
-    };
-  }
 
   // getTimelinePageDetails — the CI3 JS builds the rows from Data
   async getPage(orgUID: number, pageNo: number, rowLimit: number | undefined, filter: TimelineFilter) {

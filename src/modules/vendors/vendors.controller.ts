@@ -1,7 +1,7 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, Res, StreamableFile, UploadedFiles, UseFilters, UseGuards, UseInterceptors } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UploadedFiles, UseFilters, UseGuards, UseInterceptors } from "@nestjs/common";
 import { FileFieldsInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiConsumes, ApiExcludeEndpoint, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
-import { Request, Response } from "express";
+import { Request } from "express";
 import { CiJwtGuard } from "../../common/guards/ci-jwt.guard";
 import { OrgContextDto, OrgLangContextDto } from "../../core/dto/org-context.dto";
 import { writeContext } from "../../core/request/write-context";
@@ -11,25 +11,18 @@ import { postInt, postIntList, postString } from "../../core/utils/form-values";
 import { CommunicationDto } from "../../libraries/communication/communication.dto";
 import { CommunicationService } from "../../libraries/communication/communication.service";
 import { VendorFormDto } from "./dto/vendor-form.dto";
-import { VendorExportDto, VendorListDto, VendorSearchListDto } from "./dto/vendor-list.dto";
+import { VendorListDto, VendorSearchListDto } from "./dto/vendor-list.dto";
 import {
-  VendorAttachmentDeleteDto,
-  VendorAttachmentsDto,
   VendorBillingAddressDto,
   VendorBulkDeleteDto,
   VendorIdDto,
-  VendorModalFormDto,
   VendorNoteDto,
-  VendorOpeningBalanceDto,
-  VendorOpeningBalanceSaveDto,
   VendorStatementDto,
   VendorStatusDto,
   VendorUpdateDto,
 } from "./dto/vendor-write.dto";
-import { VendorAccountService } from "./vendor-account.service";
 import { VendorAttachmentService } from "./vendor-attachment.service";
 import { VendorCacheService } from "./vendor-cache.service";
-import { VendorExportService } from "./vendor-export.service";
 import { VendorProfileService } from "./vendor-profile.service";
 import { VendorWriteService } from "./vendor-write.service";
 import { VendorsService } from "./vendors.service";
@@ -58,10 +51,8 @@ export class VendorsController {
   constructor(
     private readonly vendorsService: VendorsService,
     private readonly vendorWrite: VendorWriteService,
-    private readonly vendorAccount: VendorAccountService,
     private readonly vendorProfile: VendorProfileService,
     private readonly vendorCache: VendorCacheService,
-    private readonly vendorExport: VendorExportService,
     private readonly vendorAttachments: VendorAttachmentService,
     private readonly communication: CommunicationService
   ) {}
@@ -200,75 +191,4 @@ export class VendorsController {
 
   // ── CI3 functions the JS does not call: migrated, hidden from Swagger ─────────
 
-  @Get(["loadModalForm/:type", "loadModalForm/:type/:uid"])
-  @ApiExcludeEndpoint()
-  async loadModalForm(@Param("type") type: string, @Param("uid") uid: string | undefined, @Query() dto: VendorModalFormDto) {
-    return ciSuccess(await this.vendorsService.getModalForm(dto.orgId, type, Number(uid ?? dto.uid) || 0, dto.langCode));
-  }
-
-  @Get("exportVendors")
-  @ApiExcludeEndpoint()
-  async exportVendors(@Query() dto: VendorExportDto, @Res({ passthrough: true }) res: Response) {
-    const result = await this.vendorExport.export(dto);
-    if (result.kind === "html") return ciSuccess({ HtmlData: result.html });
-    res.set({
-      "Content-Type": result.contentType,
-      "Content-Disposition": `attachment; filename="${result.fileName}"`,
-      "Access-Control-Expose-Headers": "Content-Disposition",
-      Pragma: "no-cache",
-    });
-    return new StreamableFile(result.body);
-  }
-
-  @Get("getVendorTags")
-  @ApiExcludeEndpoint()
-  async getVendorTags(@Query() dto: OrgContextDto) {
-    return ciSuccess(await this.vendorsService.getTags(dto.orgId));
-  }
-
-  @Get("getStats")
-  @ApiExcludeEndpoint()
-  async getStats(@Query() dto: OrgContextDto) {
-    return ciSuccess(await this.vendorsService.getStats(dto.orgId));
-  }
-
-  @Get("getVendorOpeningBalance")
-  @ApiExcludeEndpoint()
-  async getVendorOpeningBalance(@Query() dto: VendorOpeningBalanceDto) {
-    return ciSuccess(await this.vendorsService.getOpeningBalance(dto));
-  }
-
-  @Post("saveVendorOpeningBalance")
-  @HttpCode(HttpStatus.OK)
-  @ApiExcludeEndpoint()
-  async saveVendorOpeningBalance(@Body() dto: VendorOpeningBalanceSaveDto, @Req() req: Request) {
-    return ciSuccess(await this.vendorAccount.saveOpeningBalance(dto, writeContext(dto, req)));
-  }
-
-  @Post("updateVendorBalance")
-  @HttpCode(HttpStatus.OK)
-  @ApiExcludeEndpoint()
-  async updateVendorBalance(@Body() dto: VendorIdDto, @Req() req: Request) {
-    return ciSuccess(await this.vendorAccount.updateStoredBalances(dto, writeContext(dto, req)));
-  }
-
-  @Post("recalcBalance")
-  @HttpCode(HttpStatus.OK)
-  @ApiExcludeEndpoint()
-  async recalcBalance(@Body() dto: VendorIdDto, @Req() req: Request) {
-    return ciSuccess(await this.vendorAccount.recalculate(dto, writeContext(dto, req)));
-  }
-
-  @Get("getVendorAttachments")
-  @ApiExcludeEndpoint()
-  async getVendorAttachments(@Query() dto: VendorAttachmentsDto) {
-    return ciSuccess(await this.vendorAttachments.list(dto.orgId, postInt(dto, "VendorUID")));
-  }
-
-  @Post("deleteVendorAttachment")
-  @HttpCode(HttpStatus.OK)
-  @ApiExcludeEndpoint()
-  async deleteVendorAttachment(@Body() dto: VendorAttachmentDeleteDto, @Req() req: Request) {
-    return ciSuccess(await this.vendorAttachments.deleteOne(writeContext(dto, req), postInt(dto, "AttachUID"), postInt(dto, "VendorUID")));
-  }
 }

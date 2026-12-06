@@ -85,10 +85,6 @@ export class ProductBulkDeleteDto extends OrgUserContextDto {
   @ApiPropertyOptional({ description: "Items list filter (JSON) used with SelectAll" }) @Allow() Filter?: string | Record<string, unknown>;
 }
 
-export class ComboIdDto extends OrgUserContextDto {
-  @ApiPropertyOptional({ type: Number }) @Allow() ComboUID?: string | number;
-}
-
 // Read endpoints keyed by one id (query string)
 export class ProductQueryDto extends OrgLangContextDto {
   @ApiPropertyOptional({ type: Number }) @Allow() ProductUID?: string | number;
@@ -182,15 +178,6 @@ export class EntityAttachmentsDto extends OrgContextDto {
   @ApiPropertyOptional({ type: Number }) @Allow() EntityUID?: string | number;
 }
 
-export class EntityAttachmentsSaveDto extends OrgUserContextDto {
-  @ApiPropertyOptional({ enum: ["Product", "Category", "Brand"] }) @Allow() EntityType?: string;
-  @ApiPropertyOptional({ type: Number }) @Allow() EntityUID?: string | number;
-}
-
-export class EntityAttachmentDeleteDto extends EntityAttachmentsSaveDto {
-  @ApiPropertyOptional({ type: Number }) @Allow() AttachUID?: string | number;
-}
-
 export class PriceListFormDto extends OrgUserContextDto {
   @ApiPropertyOptional({ type: Number, description: "0 / absent = new price list" }) @Allow() PLUID?: string | number;
   @ApiPropertyOptional() @Allow() Name?: string;
@@ -226,6 +213,3 @@ export class PriceListBulkDeleteDto extends OrgUserContextDto {
   @ApiPropertyOptional() @Allow() Filter?: string | Record<string, unknown>;
 }
 
-export class RecalcStockDto extends OrgUserContextDto {
-  @ApiPropertyOptional({ type: Number, description: "0 / absent = every product of the organisation" }) @Allow() ProductUID?: string | number;
-}

@@ -237,20 +237,6 @@ export class RolesRepository extends BaseRepository {
       });
   }
 
-  /* TEMP: queried per page load until role-module-actions are stored in Redis at login.
-   * Delete this method (and pageActionsMap calls) when Redis migration is done. */
-  async pageActionsMap(roleUID: number, orgUID: number, controllerName: string): Promise<Record<string, number>> {
-    const rows = await this.read("Modules.SectorModuleActionsTbl as OMA")
-      .select("OMA.ActionCode", this.read.raw("COALESCE(RMA.IsEnabled, 0) AS IsEnabled"))
-      .join("Modules.ModuleTbl as M", "M.ModuleUID", "OMA.ModuleUID")
-      .leftJoin("UserRole.RoleModuleActionsTbl as RMA", (qb) => {
-        qb.on("RMA.OrgModuleActionUID", "=", "OMA.OrgModuleActionUID")
-          .andOnVal("RMA.RoleUID", "=", roleUID as never);
-      })
-      .where({ "OMA.OrgUID": orgUID, "M.ControllerName": controllerName });
-    return Object.fromEntries(rows.map((r) => [String(r.ActionCode), Number(r.IsEnabled)]));
-  }
-
   // isRoleInUse
   async inUse(roleUID: number): Promise<boolean> {
     return !!(await this.read("Users.UserTbl").select("UserUID").where({ RoleUID: roleUID, IsDeleted: 0 }).first());

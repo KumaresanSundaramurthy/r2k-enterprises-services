@@ -147,19 +147,4 @@ export class PurchaseReturnsController {
     return ciSuccess(await this.returns.applyDebit(writeContext(dto, req), { ...dto }));
   }
 
-  // ── CI3 functions the JS does not call: migrated, hidden from Swagger ──────────
-
-  @Post("duplicatePurchaseReturn")
-  @HttpCode(HttpStatus.OK)
-  @AcceptForm()
-  @ApiExcludeEndpoint()
-  async duplicatePurchaseReturn(@Body() dto: TransChangeDto, @Req() req: Request) {
-    return ciSuccess(await this.returns.duplicate(writeContext(dto, req), { ...dto }));
-  }
-
-  @Get("getPRCancelDependencies")
-  @ApiExcludeEndpoint()
-  async getPRCancelDependencies(@Query() dto: PurchaseDocQueryDto) {
-    return ciSuccess(await this.returns.cancelDependencies(dto.orgId, postInt(dto, "TransUID")));
-  }
 }
