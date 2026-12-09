@@ -1,4 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
+import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
 import { randomBytes, randomUUID } from "crypto";
 import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
@@ -110,8 +111,7 @@ export class SessionService {
       this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
       this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
       this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken),
-      this.redis.orgKey(`role-tabs-${roleUID}`, orgToken),
-      this.redis.globalKey("global-modules")
+      this.redis.orgKey(`role-tabs-${roleUID}`, orgToken)
     );
 
     const user = await this.userRepository.findLoginUserByUID(userUID);
@@ -184,11 +184,7 @@ export class SessionService {
           this.redis.orgKey(`role-tabs-${roleUID}`, orgToken)
         );
       }
-      await this.redis.del(
-        this.redis.globalKey("global-modules"),
-        this.redis.globalKey("global-attach-cfg"),
-        this.redis.orgKey("org-users", orgToken)
-      );
+      await this.redis.del(this.redis.orgKey("org-users", orgToken));
     }
     await this.redis.del(redisKey);
   }
@@ -231,12 +227,18 @@ export class SessionService {
     const [menus, subMenus, modules, genSettings, prodSettings, transSettings, attachCfg, branches, subscription, orgTimezone, signatures] =
       await Promise.all([
         this.cached(this.redis.orgKey(`role-menus-${roleUID}`, orgToken), ttl, () =>
-          this.sessionData.getRoleMainMenus(roleUID, orgUID)
+          this.sessionData.getRoleMainMenus(roleUID, orgUID).catch((err: Error) => {
+            TelegramNotifier.error("SessionService::buildSession — getRoleMainMenus DB query failed", err, { roleUID, orgUID });
+            return [] as DbRow[];
+          })
         ),
         this.cached(this.redis.orgKey(`role-submenus-${roleUID}`, orgToken), ttl, () =>
-          this.sessionData.getRoleSubMenus(roleUID, orgUID)
+          this.sessionData.getRoleSubMenus(roleUID, orgUID).catch((err: Error) => {
+            TelegramNotifier.error("SessionService::buildSession — getRoleSubMenus DB query failed", err, { roleUID, orgUID });
+            return [] as DbRow[];
+          })
         ),
-        this.cached(this.redis.globalKey("global-modules"), 86400, () =>
+        this.cached(this.redis.globalKey("global-modules"), 0, () =>
           this.sessionData.getModules().catch((err: Error) => {
             this.logger.error(`getModules DB query failed: ${err.message}`);
             return [] as DbRow[];
@@ -318,6 +320,23 @@ export class SessionService {
     return { payload, menus, subMenus, modules };
   }
 
+  /* Force-rebuild the global modules cache. Call this after any change to ModuleTbl. */
+  async refreshGlobalModulesCache(): Promise<void> {
+    await this.redis.del(this.redis.globalKey("global-modules"));
+    await this.cached(this.redis.globalKey("global-modules"), 0, () =>
+      this.sessionData.getModules().catch((err: Error) => {
+        this.logger.error(`getModules DB query failed on cache refresh: ${err.message}`);
+        return [] as DbRow[];
+      })
+    );
+  }
+
+  /* Force-rebuild the global attachment config cache. Call this after any change to AttachmentSlotConfigTbl. */
+  async refreshGlobalAttachCfgCache(): Promise<void> {
+    await this.redis.del(this.redis.globalKey("global-attach-cfg"));
+    await this.loadAttachmentConfig();
+  }
+
   private async cached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
     const hit = await this.redis.get<T>(key);
     if (hit !== null && !(Array.isArray(hit) && hit.length === 0)) return hit;
@@ -350,7 +369,7 @@ export class SessionService {
   }
 
   private async loadAttachmentConfig(): Promise<Record<string, unknown>> {
-    return this.cached(this.redis.globalKey("global-attach-cfg"), 86400, async () => {
+    return this.cached(this.redis.globalKey("global-attach-cfg"), 0, async () => {
       const rows = await this.sessionData.getAttachmentSlotConfig().catch(() => []);
       const config: Record<string, unknown> = {};
       for (const row of rows) {

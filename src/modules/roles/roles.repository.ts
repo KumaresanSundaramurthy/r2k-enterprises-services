@@ -71,7 +71,7 @@ export class RolesRepository extends BaseRepository {
     const [main, sub, tabParentRows] = await Promise.all([
       this.read("Modules.MainMenusTbl as MM")
         .select(
-          "MM.MainMenuUID", "MM.Name", "MM.Icon", "MM.Sorting",
+          "MM.MainMenuUID", "MM.Name", "MM.PhosphorIcon as Icon", "MM.Sorting",
           this.read.raw("COALESCE(MM.IsDirectLink, 0) AS IsDirectLink"),
           this.read.raw("COALESCE(M.ModuleUID, 0) AS ModuleUID"),
           this.read.raw("COALESCE(M.DisplayName, MM.Name) AS ModuleName")
@@ -84,7 +84,7 @@ export class RolesRepository extends BaseRepository {
       this.read("Modules.SubMenusTbl as SM")
         .select(
           "SM.SubMenuUID", "SM.MainMenuUID", "SM.ParentSubMenuUID", "SM.IsParent",
-          "SM.Name", "SM.UrlPath as ControllerName", "SM.Icon", "SM.Sorting",
+          "SM.Name", "SM.UrlPath as ControllerName", "SM.PhosphorIcon as Icon", "SM.Sorting",
           this.read.raw("COALESCE(M.ModuleUID, 0) AS ModuleUID"),
           this.read.raw("COALESCE(M.DisplayName, SM.Name) AS ModuleName")
         )

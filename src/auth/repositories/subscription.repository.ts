@@ -127,7 +127,7 @@ export class SubscriptionRepository {
   async getPlanModules(planUID: number, sectorUID: number): Promise<PlanModuleRow[]> {
     return erpKnexRead("Billing.SectorPlanModulesTbl as PM")
       .select(
-        "M.ModuleUID", "M.DisplayName", "M.Icon",
+        "M.ModuleUID", "M.DisplayName", "M.PhosphorIcon as Icon",
         "M.IconBg", "M.IconColor", "M.Description"
       )
       .leftJoin("Modules.ModuleTbl as M", function () {
@@ -141,7 +141,7 @@ export class SubscriptionRepository {
     return erpKnexRead("Billing.SectorPlanModulesTbl as PM")
       .select(
         "PM.PlanUID", "PM.SectorUID",
-        "M.ModuleUID", "M.DisplayName", "M.Icon",
+        "M.ModuleUID", "M.DisplayName", "M.PhosphorIcon as Icon",
         "M.IconBg", "M.IconColor", "M.Description"
       )
       .leftJoin("Modules.ModuleTbl as M", function () {

@@ -68,8 +68,13 @@ export class RedisService implements OnModuleDestroy {
     return this.run(() => this.client.ttl(key));
   }
 
-  async set(key: string, value: unknown, ttlSeconds: number): Promise<void> {
-    await this.run(() => this.client.set(key, JSON.stringify(value), "EX", Math.max(1, Math.floor(ttlSeconds))));
+  async set(key: string, value: unknown, ttlSeconds?: number): Promise<void> {
+    const encoded = JSON.stringify(value);
+    if (ttlSeconds && ttlSeconds > 0) {
+      await this.run(() => this.client.set(key, encoded, "EX", Math.floor(ttlSeconds)));
+    } else {
+      await this.run(() => this.client.set(key, encoded));
+    }
   }
 
   async del(...keys: string[]): Promise<void> {

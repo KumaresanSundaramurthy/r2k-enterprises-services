@@ -5,9 +5,14 @@ import { CiJwtGuard } from "../../common/guards/ci-jwt.guard";
 import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess } from "../../core/response/ci-response";
 import { erpKnexWrite } from "../../config/erp-knex";
+import { SessionService } from "../services/session.service";
 
 class PurgeOrgDto {
   @Allow() orgUID!: number;
+}
+
+class ClearGlobalCacheDto {
+  @Allow() type?: string;
 }
 
 class TestSeedDto {
@@ -23,6 +28,17 @@ class TestSeedDto {
 @UseFilters(CiExceptionFilter)
 @Controller("api/dev")
 export class CiDevToolsController {
+  constructor(private readonly sessionService: SessionService) {}
+
+  @Post("clear-global-cache")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Force-rebuild global modules / attach-cfg caches after a ModuleTbl or AttachmentSlotConfigTbl change" })
+  async clearGlobalCache(@Body() dto: ClearGlobalCacheDto) {
+    const type = dto?.type ?? "all";
+    if (type === "modules" || type === "all") await this.sessionService.refreshGlobalModulesCache();
+    if (type === "attach-cfg" || type === "all") await this.sessionService.refreshGlobalAttachCfgCache();
+    return ciSuccess({ refreshed: type }, "Global cache rebuilt successfully.");
+  }
 
   @Post("purge-org")
   @HttpCode(HttpStatus.OK)

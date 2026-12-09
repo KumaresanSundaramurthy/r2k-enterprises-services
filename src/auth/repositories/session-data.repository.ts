@@ -21,7 +21,7 @@ export class SessionDataRepository {
         "RMM.RoleMainMenuUID",
         "RMM.MainMenuUID",
         "MainMenu.Name as MainMenuName",
-        "MainMenu.Icon as MainMenuIcons",
+        "MainMenu.PhosphorIcon as MainMenuPhosphorIcon",
         "MainMenu.IsDirectLink",
         "MainMenu.DirectUrl",
         "RMM.Sorting",
@@ -45,7 +45,7 @@ export class SessionDataRepository {
         "Sub.UrlPath",
         "Sub.ParentSubMenuUID",
         "Sub.IsParent",
-        "Sub.Icon as SubMenuIcon",
+        "Sub.PhosphorIcon as SubMenuPhosphorIcon",
         erpKnexRead.raw("COALESCE(`Mod`.ControllerName, '') as ControllerName"),
         "RSM.Sorting",
         "RSM.CanView"
@@ -103,7 +103,7 @@ export class SessionDataRepository {
         "Module.Name as Name",
         "Module.DisplayName as DisplayName",
         "Module.Description as Description",
-        "Module.Icon as Icon",
+        "Module.PhosphorIcon as PhosphorIcon",
         "Module.IconBg as IconBg",
         "Module.IconColor as IconColor",
         "Module.ControllerName as ControllerName"
