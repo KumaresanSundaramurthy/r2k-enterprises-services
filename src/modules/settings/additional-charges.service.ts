@@ -25,7 +25,7 @@ export class AdditionalChargesRepository extends BaseRepository {
     super(db);
   }
 
-  // getAdditionalChargesList — system charges first, then by sort order, with the default tax
+  // getAdditionalChargesList — org's own rows + global system rows (OrgUID = 0)
   async list(orgUID: number): Promise<Row[]> {
     return this.read(`${CHARGES} as C`)
       .select(
@@ -37,7 +37,8 @@ export class AdditionalChargesRepository extends BaseRepository {
       .leftJoin("Global.TaxDetailsTbl as T", (on) => {
         on.on("T.TaxDetailsUID", "C.DefaultTaxUID").andOnVal("T.IsDeleted", "=", 0);
       })
-      .where({ "C.OrgUID": orgUID, "C.IsDeleted": 0 })
+      .where({ "C.IsDeleted": 0 })
+      .where((scope) => scope.where("C.OrgUID", orgUID).orWhere("C.OrgUID", 0).orWhereNull("C.OrgUID"))
       .orderBy([
         { column: "C.IsSystem", order: "desc" },
         { column: "C.SortOrder", order: "asc" },
@@ -46,13 +47,18 @@ export class AdditionalChargesRepository extends BaseRepository {
   }
 
   async find(orgUID: number, chargeUID: number): Promise<Row | null> {
-    const row = await this.read(CHARGES).select("*").where({ ChargeUID: chargeUID, OrgUID: orgUID, IsDeleted: 0 }).first();
+    const row = await this.read(CHARGES).select("*").where({ ChargeUID: chargeUID, IsDeleted: 0 })
+      .where((scope) => scope.where("OrgUID", orgUID).orWhere("OrgUID", 0).orWhereNull("OrgUID"))
+      .first();
     return row ?? null;
   }
 
-  // getCustomChargesCount — every active charge (system included) counts towards the limit
+  // getCustomChargesCount — all visible charges (org's own + global system) count towards the limit
   async count(orgUID: number): Promise<number> {
-    const row = await this.read(CHARGES).count({ total: "*" }).where({ OrgUID: orgUID, IsDeleted: 0 }).first();
+    const row = await this.read(CHARGES).count({ total: "*" })
+      .where({ IsDeleted: 0 })
+      .where((scope) => scope.where("OrgUID", orgUID).orWhere("OrgUID", 0).orWhereNull("OrgUID"))
+      .first();
     return Number(row?.total ?? 0);
   }
 
@@ -92,9 +98,9 @@ export class AdditionalChargesService {
     private readonly upstash: UpstashService
   ) {}
 
-  // additionalcharges — makes sure the system charges exist, then the list and the tax dropdown
+  // additionalcharges — makes sure the global system charges exist, then the list and the tax dropdown
   async getPageData(ctx: { orgUID: number; userUID: number }) {
-    await this.seedSystemCharges(ctx.orgUID, ctx.userUID);
+    await this.seedSystemCharges(ctx.userUID);
     const [list, taxList] = await Promise.all([this.getList(ctx.orgUID), this.lookups.taxDetails()]);
     return { ...list, TaxList: taxList };
   }
@@ -187,12 +193,17 @@ export class AdditionalChargesService {
     return { Message: "Charge deleted successfully.", ...AdditionalChargesService.listResponse(rows, await this.chargeLimit(orgUID)) };
   }
 
-  // _seedSystemCharges
-  private async seedSystemCharges(orgUID: number, userUID: number): Promise<void> {
+  /* _seedSystemCharges — inserts global system charges once (OrgUID = 0), visible to all orgs */
+  private async seedSystemCharges(userUID: number): Promise<void> {
     for (const charge of SYSTEM_CHARGES) {
-      if (await this.repo.nameExists(orgUID, charge.Name)) continue;
+      const exists = await this.db.read(CHARGES)
+        .select("ChargeUID")
+        .where({ Name: charge.Name, IsSystem: 1, IsDeleted: 0 })
+        .where((scope) => scope.where("OrgUID", 0).orWhereNull("OrgUID"))
+        .first();
+      if (exists) continue;
       await this.repo.insert({
-        OrgUID: orgUID,
+        OrgUID: 0,
         ...charge,
         DefaultTaxUID: null,
         Description: null,

@@ -317,6 +317,12 @@ export class RazorpayInvoiceService {
       return;
     }
 
+    /* New order-based flow: payOrder page creates orders with type:"order" in notes */
+    if (noteType === "order" && notes.order_uid && notes.org_uid) {
+      await this._webhookRecordOrderPayment(Number(notes.org_uid), Number(notes.order_uid), orderId, paymentId);
+      return;
+    }
+
     /* Unknown payment — last-resort idempotency check covers old orders created before notes were added */
     const knownOrder = await this.getSubscriptionOrderByPaymentId(paymentId);
     if (knownOrder) return;
@@ -368,6 +374,75 @@ export class RazorpayInvoiceService {
       CreatedBy: null,
       UpdatedBy: null,
     });
+  }
+
+  /**
+   * Recovers a subscription order payment when the browser closed before confirmOrderPayment ran.
+   * Idempotent: safe to call if confirmOrderPayment already processed the order.
+   * @param orgUID
+   * @param orderUID - SubscriptionOrdersTbl PK
+   * @param orderId  - Razorpay order ID
+   * @param paymentId - Razorpay payment ID
+   */
+  private async _webhookRecordOrderPayment(orgUID: number, orderUID: number, orderId: string, paymentId: string): Promise<void> {
+    if (orgUID <= 0 || orderUID <= 0) throw new Error("Invalid orgUID or orderUID in webhook notes.");
+
+    /* Idempotency: skip if the order is already processed */
+    const orderCheck = (await erpKnexRead("Billing.SubscriptionOrdersTbl")
+      .select("OrderUID", "Status", "SectorPlanUID", "RenewalType", "DueDate")
+      .where({ OrderUID: orderUID, OrgUID: orgUID })
+      .first()) as Row | undefined;
+
+    if (!orderCheck) return;
+    if (String(orderCheck.Status) !== "Pending") return;
+
+    const now = new Date().toISOString().replace("T", " ").slice(0, 19);
+
+    /* Atomic mark Paid — prevents double-processing with a concurrent confirmOrderPayment */
+    const markedCount = await erpKnexWrite("Billing.SubscriptionOrdersTbl")
+      .where({ OrderUID: orderUID, OrgUID: orgUID, Status: "Pending" })
+      .update({ Status: "Paid", IsPaid: 1, PaidOn: now, PaymentMode: "Razorpay" });
+
+    if (!markedCount) return;
+
+    /* Cancel any other pending orders for this org */
+    await erpKnexWrite("Billing.SubscriptionOrdersTbl")
+      .where({ OrgUID: orgUID, Status: "Pending" })
+      .whereNot({ OrderUID: orderUID })
+      .update({ Status: "Cancelled" });
+
+    const sectorPlanUID = Number(orderCheck.SectorPlanUID);
+    const renewalType = String(orderCheck.RenewalType ?? "");
+
+    /* Activate plan for Renewal and Upgrade orders (not for Reactivation which keeps the existing plan) */
+    if (renewalType === "Renewal" || renewalType === "Upgrade") {
+      const planRow = (await erpKnexRead("Billing.SectorPlanTbl")
+        .select("GracePeriodDays")
+        .where({ SectorPlanUID: sectorPlanUID })
+        .first()) as Row | undefined;
+
+      if (planRow) {
+        /* DueDate is computed at order-create time for both Renewal (future EndDate) and Upgrade (fresh cycle) */
+        const endDate = String(orderCheck.DueDate ?? "").slice(0, 10);
+        const fy = billingFy("long");
+
+        await erpKnexWrite.raw(
+          "UPDATE Billing.OrgSubscriptionTbl SET SectorPlanUID=?, FinancialYear=?, StartDate=?, EndDate=?, Status='Active', GracePeriodDays=?, UpdatedBy=NULL, UpdatedOn=? WHERE OrgUID=? AND Status NOT IN ('Cancelled') ORDER BY StartDate DESC LIMIT 1",
+          [sectorPlanUID, fy, now, endDate, Number(planRow.GracePeriodDays), now, orgUID]
+        );
+
+        await this.billingOps.applyPlanMenuFilter(orgUID, sectorPlanUID);
+      }
+    }
+
+    /* Fire-and-forget invoice — webhook has no rpSignature; pass empty string */
+    this.billingOps
+      .createPaymentAndInvoice(orgUID, orderUID, null, renewalType, orderId, paymentId, "", "Razorpay", now, "")
+      .catch((err: unknown) =>
+        this.logger.error(
+          `_webhookRecordOrderPayment createPaymentAndInvoice failed: ${err instanceof Error ? err.message : String(err)}`
+        )
+      );
   }
 
   /**

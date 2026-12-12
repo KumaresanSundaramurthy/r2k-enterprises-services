@@ -169,6 +169,14 @@ export class SubscriptionCheckoutService {
       await erpKnexWrite("Billing.OrgSubscriptionTbl").where({ OrgSubUID: orgSubUID }).update({ OrderUID: resolvedOrderUID });
     }
 
+    /* Cancel all other pending orders for this org now that payment is confirmed */
+    if (resolvedOrderUID > 0) {
+      await erpKnexWrite("Billing.SubscriptionOrdersTbl")
+        .where({ OrgUID: orgUID, Status: "Pending" })
+        .whereNot({ OrderUID: resolvedOrderUID })
+        .update({ Status: "Cancelled" });
+    }
+
     /* Stamp FirstPaidOn on the first ever successful payment */
     await erpKnexWrite("Billing.OrgSubscriptionTbl")
       .where({ OrgSubUID: orgSubUID, FirstPaidOn: null })

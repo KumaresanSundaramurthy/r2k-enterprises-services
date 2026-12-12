@@ -12,6 +12,12 @@ export function castBitsToBoolean(field: Field, next: Next): unknown {
     const value = field.string();
     return value === null ? null : value === "1";
   }
+  // mysql2 reads JSON columns as BINARY by default; force UTF-8 string so the
+  // driver parses it correctly without a warning.
+  if (field.type === "JSON") {
+    const raw = field.string("utf8");
+    return raw === null ? null : JSON.parse(raw);
+  }
   return next();
 }
 

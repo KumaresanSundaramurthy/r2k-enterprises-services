@@ -256,7 +256,16 @@ export class SubscriptionBillingService {
     if (orderUID <= 0) return;
 
     try {
-      const totalAmt = Number(plan?.TotalAmount ?? 0);
+      /* Use actual order amounts (pro-rated for upgrades) — not the plan's full price */
+      const orderRow = (await erpKnexRead("Billing.SubscriptionOrdersTbl")
+        .select("NetAmount", "Amount as TaxableAmt", "TaxAmount")
+        .where({ OrderUID: orderUID })
+        .first()) as Row | undefined;
+
+      const totalAmt   = Number(orderRow?.NetAmount   ?? plan?.TotalAmount   ?? 0);
+      const taxableAmt = Number(orderRow?.TaxableAmt  ?? plan?.TaxableAmount ?? 0);
+      const taxAmt     = Number(orderRow?.TaxAmount   ?? plan?.TaxAmount     ?? 0);
+      const taxRate    = Number(plan?.TaxRate ?? 0) > 0 ? Number(plan?.TaxRate) : 18;
 
       await erpKnexWrite("Billing.SubscriptionPaymentsTbl").insert({
         OrderUID: orderUID,
@@ -287,10 +296,6 @@ export class SubscriptionBillingService {
       const lastSeq = last?.LastInv ? toInt(String(last.LastInv).split("-").pop()) : 0;
       const invoiceNumber = `${prefix}${String(lastSeq + 1).padStart(3, "0")}`;
 
-      /* Tax figures with 18% GST-inclusive fallback */
-      const taxRate = Number(plan?.TaxRate ?? 0) > 0 ? Number(plan?.TaxRate) : 18;
-      const taxableAmt = Number(plan?.TaxableAmount ?? 0) > 0 ? Number(plan?.TaxableAmount) : Math.round(((totalAmt * 100) / (100 + taxRate)) * 100) / 100;
-      const taxAmt = Number(plan?.TaxAmount ?? 0) > 0 ? Number(plan?.TaxAmount) : Math.round(((totalAmt * taxRate) / (100 + taxRate)) * 100) / 100;
       const invoiceDate = now.slice(0, 10);
 
       const [invoiceUID] = await erpKnexWrite("Billing.SubscriptionInvoicesTbl").insert({

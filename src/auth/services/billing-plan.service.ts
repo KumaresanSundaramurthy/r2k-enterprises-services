@@ -48,7 +48,17 @@ export class BillingPlanService {
       .whereNotIn("OS.Status", ["Cancelled"])
       .orderBy("OS.StartDate", "desc")
       .first();
-    return (row as Row | undefined) ?? null;
+
+    if (!row) return null;
+
+    /* Compute grace-period state from already-fetched DaysRemaining */
+    const daysRemaining    = toInt((row as Row).DaysRemaining ?? 0);
+    const gracePeriodDays  = toInt((row as Row).GracePeriodDays ?? 0);
+    const daysOverdue      = daysRemaining < 0 ? -daysRemaining : 0;
+    const isInGrace        = daysOverdue > 0 && daysOverdue <= gracePeriodDays ? 1 : 0;
+    const graceDaysRemaining = isInGrace ? gracePeriodDays - daysOverdue : 0;
+
+    return { ...(row as Row), IsInGrace: isInGrace, GraceDaysRemaining: graceDaysRemaining };
   }
 
   /** BillingPlan_model::getAvailablePlans — excludes TRIAL PlanCode, includes SectorUID. */
@@ -282,7 +292,7 @@ export class BillingPlanService {
       .join("Billing.SubscriptionPlansTbl as SP", "SP.PlanUID", "SPT.PlanUID")
       .select(
         "SPT.SectorPlanUID", "SPT.SectorUID", "SPT.PlanUID",
-        "SPT.Price", "SPT.DurationDays", "SPT.TaxRate",
+        "SPT.Price", "SPT.DurationDays", "SPT.GracePeriodDays", "SPT.TaxRate",
         "SPT.TaxableAmount", "SPT.TaxAmount", "SPT.TotalAmount",
         "SP.PlanName", "SP.BillingCycle"
       )
@@ -310,8 +320,8 @@ export class BillingPlanService {
 
     /* 4. Update OrgSubscriptionTbl */
     await erpKnexWrite.raw(
-      "UPDATE Billing.OrgSubscriptionTbl SET SectorPlanUID=?, FinancialYear=?, StartDate=?, EndDate=?, Status='Active', UpdatedBy=?, UpdatedOn=? WHERE OrgUID=? AND Status NOT IN ('Cancelled') ORDER BY StartDate DESC LIMIT 1",
-      [newSectorPlanUID, fyValue, now, endDate, userUID || null, now, orgUID]
+      "UPDATE Billing.OrgSubscriptionTbl SET SectorPlanUID=?, FinancialYear=?, StartDate=?, EndDate=?, Status='Active', GracePeriodDays=?, UpdatedBy=?, UpdatedOn=? WHERE OrgUID=? AND Status NOT IN ('Cancelled') ORDER BY StartDate DESC LIMIT 1",
+      [newSectorPlanUID, fyValue, now, endDate, toInt(plan.GracePeriodDays), userUID || null, now, orgUID]
     );
 
     /* 5. Get OrgSubUID after update */
@@ -357,6 +367,31 @@ export class BillingPlanService {
     }
 
     return { EndDate: endDate, Message: `Plan changed to ${String(plan.PlanName)} successfully.` };
+  }
+
+  /* Activate a new plan after online payment.
+     For Upgrade orders: fresh cycle from today (precomputedEndDate = undefined).
+     For Renewal orders: caller passes the DueDate stored at order-create time so the
+     cycle extends from the current EndDate when renewing early. */
+  async activatePlanFromOrder(orgUID: number, newSectorPlanUID: number, userUID: number, precomputedEndDate?: string): Promise<string> {
+    const plan = (await erpKnexRead("Billing.SectorPlanTbl as SPT")
+      .select("SPT.DurationDays", "SPT.GracePeriodDays")
+      .where({ "SPT.SectorPlanUID": newSectorPlanUID })
+      .first()) as Row | undefined;
+
+    if (!plan) throw new Error("Plan not found for activation.");
+
+    const now     = new Date().toISOString().replace("T", " ").slice(0, 19);
+    const endDate = precomputedEndDate || calcPlanEndDate(toInt(plan.DurationDays), undefined);
+    const fyValue = billingFy("long");
+
+    await erpKnexWrite.raw(
+      "UPDATE Billing.OrgSubscriptionTbl SET SectorPlanUID=?, FinancialYear=?, StartDate=?, EndDate=?, Status='Active', GracePeriodDays=?, UpdatedBy=?, UpdatedOn=? WHERE OrgUID=? AND Status NOT IN ('Cancelled') ORDER BY StartDate DESC LIMIT 1",
+      [newSectorPlanUID, fyValue, now, endDate, toInt(plan.GracePeriodDays), userUID || null, now, orgUID]
+    );
+
+    await this.billingOps.applyPlanMenuFilter(orgUID, newSectorPlanUID, userUID);
+    return endDate;
   }
 
   /** BillingPlan_model::schedulePlanChange — schedule a future plan change (options UB / DC). */
@@ -528,7 +563,7 @@ export class BillingPlanService {
 
     const plan = (await erpKnexRead("Billing.SectorPlanTbl as SPT")
       .join("Billing.SubscriptionPlansTbl as SP", "SP.PlanUID", "SPT.PlanUID")
-      .select("SP.PlanName")
+      .select("SP.PlanName", "SPT.GracePeriodDays")
       .where({ "SPT.SectorPlanUID": toInt(sc.NewSectorPlanUID) })
       .first()) as Row | undefined;
 
@@ -550,16 +585,17 @@ export class BillingPlanService {
 
       /* 2. Insert new subscription row */
       const [newOrgSubUID] = await trx("Billing.OrgSubscriptionTbl").insert({
-        OrgUID:        orgUID,
-        SectorPlanUID: newSectorPlanUID,
-        FinancialYear: fyValue,
-        StartDate:     startDt,
-        EndDate:       endDt,
-        Status:        "Active",
-        CreatedBy:     createdBy || null,
-        CreatedOn:     now,
-        UpdatedBy:     createdBy || null,
-        UpdatedOn:     now,
+        OrgUID:          orgUID,
+        SectorPlanUID:   newSectorPlanUID,
+        FinancialYear:   fyValue,
+        StartDate:       startDt,
+        EndDate:         endDt,
+        Status:          "Active",
+        GracePeriodDays: toInt(plan.GracePeriodDays),
+        CreatedBy:       createdBy || null,
+        CreatedOn:       now,
+        UpdatedBy:       createdBy || null,
+        UpdatedOn:       now,
       });
 
       /* 3. Link order row to the new OrgSubUID */
