@@ -85,10 +85,11 @@ export class SignupService {
     if (registered.isPaidPlan) {
       const token    = randomBytes(16).toString("hex");
       const redisKey = `sub_pay_${registered.orgUID}_${token}`;
+      const ttl      = Math.max(300, session.expiresIn ?? 7200);
       await this.redis.set(
         redisKey,
         { org_uid: registered.orgUID, sector_plan_uid: registered.sectorPlanUID, flow: "signup", back_url: "subscribe" },
-        86400
+        ttl
       );
       checkoutUrl = `/billing/checkout?t=${token}`;
     }
@@ -318,8 +319,21 @@ export class SignupService {
     return attempt;
   }
 
+  private async _fetchSellerConfig(): Promise<Record<string, any>> {
+    try {
+      const cdn = (process.env.CFLARE_R2_CDN || "").replace(/\/+$/, "");
+      if (!cdn) return {};
+      const res = await fetch(`${cdn}/Global/billing_seller.json`, { signal: AbortSignal.timeout(5000) });
+      if (!res.ok) return {};
+      return (await res.json()) as Record<string, any>;
+    } catch {
+      return {};
+    }
+  }
+
   private async runSignupSeed(orgUID: number, userUID: number, shortCode: string): Promise<void> {
-    const url = process.env.SIGNUP_SEED_URL;
+    const seller = await this._fetchSellerConfig();
+    const url    = seller?.signup?.seed_sql as string | undefined;
     if (!url) return;
 
     let raw: string;

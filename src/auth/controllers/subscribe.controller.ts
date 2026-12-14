@@ -65,11 +65,13 @@ export class SubscribeController {
     if (!plan) throw new CiValidationError("Plan not found.");
     if (Number(plan.Price) <= 0) throw new CiValidationError("Free plan does not require payment.");
 
-    const token = randomBytes(16).toString("hex");
+    const token  = randomBytes(16).toString("hex");
+    const jwtExp = Number((req as any).jwtClaims?.exp ?? 0);
+    const ttl    = jwtExp > 0 ? Math.max(300, jwtExp - Math.floor(Date.now() / 1000)) : 7200;
     await this.redis.set(
       `sub_pay_${orgUID}_${token}`,
       { org_uid: orgUID, sector_plan_uid: sectorPlanUID, flow, back_url: "subscribe" },
-      86400
+      ttl
     );
 
     return ciSuccess({ Redirect: `/billing/checkout?t=${token}` });

@@ -37,7 +37,7 @@ export class SignupController {
   async getPlans() {
     const plans = await erpKnexRead("Billing.SectorPlanTbl as SPT")
       .join("Billing.SubscriptionPlansTbl as SP", "SP.PlanUID", "SPT.PlanUID")
-      .select("SPT.SectorPlanUID", "SPT.Price", "SPT.DurationDays", "SPT.MaxUsers", "SPT.MaxBranches", "SP.PlanName", "SP.PlanCode", "SP.BillingCycle")
+      .select("SPT.SectorPlanUID", "SPT.Price", "SPT.DurationDays", "SPT.MaxUsers", "SPT.MaxBranches", "SPT.FeaturedModules", "SP.PlanName", "SP.PlanCode", "SP.BillingCycle")
       .where("SPT.IsActive", 1)
       .orderBy("SPT.Price", "asc");
     return ciSuccess({ Plans: plans });

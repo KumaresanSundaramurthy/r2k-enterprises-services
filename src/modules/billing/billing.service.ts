@@ -37,6 +37,15 @@ interface SellerConfig {
   phone?: string;
   email?: string;
   signature?: string;
+  subscription?: { invoice_template?: string };
+  signup?: {
+    seed_sql?: string;
+    admin_notify_email?: string;
+    admin_notify_template?: string;
+    welcome_template?: string;
+    login_url?: string;
+    support_email?: string;
+  };
 }
 
 @Injectable()
@@ -55,10 +64,8 @@ export class BillingService {
    */
   async generateAndUpload(data: BillingInvoiceData): Promise<string | null> {
     try {
-      const [seller, template] = await Promise.all([
-        this._fetchSellerConfig(),
-        this._fetchInvoiceTemplate(),
-      ]);
+      const seller   = await this._fetchSellerConfig();
+      const template = await this._fetchInvoiceTemplate(seller);
       const html = this._buildHtml(data, seller, template);
       const pdfBuffer = await this.pdfRenderer.render(html, { paperSize: "A4" });
       return await this._uploadToR2(pdfBuffer, data);
@@ -279,9 +286,10 @@ export class BillingService {
    * Falls back to an empty string on failure — _buildHtml handles it gracefully.
    * @returns Raw HTML template string with {{PLACEHOLDER}} tokens
    */
-  private async _fetchInvoiceTemplate(): Promise<string> {
+  private async _fetchInvoiceTemplate(seller: SellerConfig): Promise<string> {
     try {
-      const url = "https://pub-bb40942a33344637936ade1f3800ff8b.r2.dev/Global/invoice_template.html";
+      const url = seller.subscription?.invoice_template;
+      if (!url) return "";
       const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
       if (!res.ok) return "";
       return await res.text();
