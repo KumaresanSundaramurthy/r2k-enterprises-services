@@ -1,11 +1,12 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { randomInt } from "crypto";
+import { randomBytes, randomInt } from "crypto";
 import type { Knex } from "knex";
 import { isEmail } from "class-validator";
 import { erpKnexRead, erpKnexWrite } from "../../config/erp-knex";
 import { CiValidationError } from "../../core/response/ci-response";
 import { hashPassword, nowDateTime, toInt } from "../../common/utils/php-compat";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
+import { RedisService } from "../../common/redis/redis.service";
 import { BillingService } from "../../modules/billing/billing.service";
 import { RolesRepository } from "../../modules/roles/roles.repository";
 import { ErpUserRepository } from "../repositories/erp-user.repository";
@@ -57,13 +58,14 @@ export class SignupService {
     private readonly emailVerification: EmailVerificationService,
     private readonly billing: BillingService,
     private readonly subscriptions: SubscriptionCheckService,
-    private readonly rolesRepo: RolesRepository
+    private readonly rolesRepo: RolesRepository,
+    private readonly redis: RedisService
   ) {}
 
-  async doSignup(form: Form, meta: RequestMeta): Promise<LoginResult & { Message: string; IsPaidPlan: boolean }> {
+  async doSignup(form: Form, meta: RequestMeta): Promise<LoginResult & { Message: string; IsPaidPlan: boolean; checkoutUrl?: string }> {
     await this.validate(form);
 
-    let registered: { orgUID: number; userUID: number; isPaidPlan: boolean };
+    let registered: { orgUID: number; userUID: number; sectorPlanUID: number; isPaidPlan: boolean };
     try {
       registered = await this.registerOrganisation(form);
     } catch (err) {
@@ -71,13 +73,27 @@ export class SignupService {
       throw new CiValidationError(FAILED_MESSAGE);
     }
 
-    // Auto-login: the same session a password login creates
+    // Free tier → 12h JWT directly. Paid tier → 2h JWT so the user must pay before getting a full session.
     const user = await this.users.findLoginUserByUID(registered.userUID);
     if (!user) {
       throw new CiValidationError("Account created but auto-login failed. Please sign in manually.");
     }
-    const session = await this.login.completeLogin(user, "WEB", user.UserName, meta);
-    return { ...session, Message: "Organisation registered successfully!", IsPaidPlan: registered.isPaidPlan };
+    const session = await this.login.completeLogin(user, "WEB", user.UserName, meta, registered.isPaidPlan);
+
+    /* Paid plan: create a sub_pay token so we can redirect straight to billing checkout. */
+    let checkoutUrl: string | undefined;
+    if (registered.isPaidPlan) {
+      const token    = randomBytes(16).toString("hex");
+      const redisKey = `sub_pay_${registered.orgUID}_${token}`;
+      await this.redis.set(
+        redisKey,
+        { org_uid: registered.orgUID, sector_plan_uid: registered.sectorPlanUID, flow: "signup", back_url: "subscribe" },
+        86400
+      );
+      checkoutUrl = `/billing/checkout?t=${token}`;
+    }
+
+    return { ...session, Message: "Organisation registered successfully!", IsPaidPlan: registered.isPaidPlan, checkoutUrl };
   }
 
   /**
@@ -110,7 +126,7 @@ export class SignupService {
     }
 
     // New account
-    let registered: { userUID: number; isPaidPlan: boolean };
+    let registered: { orgUID: number; userUID: number; sectorPlanUID: number; isPaidPlan: boolean };
     try {
       registered = await this.registerOrganisationViaGoogle(g, sectorPlanUID);
     } catch (err) {
@@ -119,8 +135,13 @@ export class SignupService {
     }
     const user = await this.users.findLoginUserByUID(registered.userUID);
     if (!user) throw new CiValidationError("Account created but login failed.");
-    const session = await this.login.completeLogin(user, "GOOGLE", email, meta);
-    return { ...session, Redirect: registered.isPaidPlan ? "subscribe" : "onboarding", IsPaidPlan: registered.isPaidPlan };
+
+    /* Google new-account: always issue a 2h JWT (signupMode=true) — the user has not selected a plan
+       yet; plan selection happens in onboarding step 4. The full 12h session is granted after that
+       step via signuppayment/done or billingcheckout/done, exactly like the manual signup flow. */
+    const session = await this.login.completeLogin(user, "GOOGLE", email, meta, true);
+
+    return { ...session, Redirect: "onboarding", IsPaidPlan: false };
   }
 
   // Google's tokeninfo check of the ID token: email + subject present, issued for our client
@@ -142,7 +163,7 @@ export class SignupService {
   }
 
   // Signup_model::registerOrganisationViaGoogle — no mobile / state yet (onboarding asks for them); email already verified by Google
-  async registerOrganisationViaGoogle(g: GoogleProfile, sectorPlanUID: number): Promise<{ orgUID: number; userUID: number; isPaidPlan: boolean }> {
+  async registerOrganisationViaGoogle(g: GoogleProfile, sectorPlanUID: number): Promise<{ orgUID: number; userUID: number; sectorPlanUID: number; isPaidPlan: boolean }> {
     const now = nowDateTime();
     const email = g.email.toLowerCase();
 
@@ -284,7 +305,7 @@ export class SignupService {
       await erpKnexWrite("Billing.OrgSubscriptionTbl").where({ OrgUID: orgUID }).update({ OrderUID: null });
       await erpKnexWrite("Billing.OrgSubscriptionTbl").where({ OrgUID: orgUID }).whereNull("FirstPaidOn").update({ FirstPaidOn: now });
     }
-    return { orgUID, userUID, isPaidPlan: subscription.isPaid };
+    return { orgUID, userUID, sectorPlanUID, isPaidPlan: subscription.isPaid };
   }
 
   // Signup_model::_generateUniqueUsername — the first name's letters/digits (max 12), then 1, 2, … until free
@@ -395,7 +416,7 @@ export class SignupService {
   }
 
   // Signup_model::registerOrganisation
-  private async registerOrganisation(form: Form): Promise<{ orgUID: number; userUID: number; isPaidPlan: boolean }> {
+  private async registerOrganisation(form: Form): Promise<{ orgUID: number; userUID: number; sectorPlanUID: number; isPaidPlan: boolean }> {
     const now = nowDateTime();
     const orgName = text(form, "OrgName");
     let shortCode = text(form, "ShortCode").toUpperCase();
@@ -536,9 +557,15 @@ export class SignupService {
     const { orgUID, userUID, roleUID, subscription } = result;
 
     /* Seed menus outside the transaction — each INSERT is a TiDB round-trip (~150 ms); keeping them
-       inside the transaction held the connection for 10–20 s and caused CI3's 15 s proxy to time out. */
-    await this.seedMenusFromSector(erpKnexWrite, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
-    await this.seedTabsForOrg(erpKnexWrite, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
+       inside the transaction held the connection for 10–20 s and caused CI3's 15 s proxy to time out.
+       Errors here must NOT propagate: the org + user are already committed and re-throwing would show
+       a failure to the user even though their account exists. Alert via Telegram for manual re-seed. */
+    await this.seedMenusFromSector(erpKnexWrite, orgUID, sectorUID, seedPlanUID, roleUID, userUID).catch((err: Error) => {
+      TelegramNotifier.error("SignupService::seedMenusFromSector — menu seeding failed; org created but has no menus", err, { OrgUID: orgUID, SectorUID: sectorUID });
+    });
+    await this.seedTabsForOrg(erpKnexWrite, orgUID, sectorUID, seedPlanUID, roleUID, userUID).catch((err: Error) => {
+      TelegramNotifier.error("SignupService::seedTabsForOrg — tab seeding failed", err, { OrgUID: orgUID, SectorUID: sectorUID });
+    });
 
     // Free plan: payment + invoice now, then FirstPaidOn
     if (!subscription.isPaid && subscription.orderUID > 0) {
@@ -558,7 +585,7 @@ export class SignupService {
       TelegramNotifier.error("Signup_model::sendVerificationEmail", err, { OrgUID: orgUID, ToEmail: email });
     });
 
-    return { orgUID, userUID, isPaidPlan: subscription.isPaid };
+    return { orgUID, userUID, sectorPlanUID, isPaidPlan: subscription.isPaid };
   }
 
   // Signup_model::getSectorPlan
@@ -693,7 +720,7 @@ export class SignupService {
         OrgUID: orgUID,
         Source: "Plan",
         Name: mm.Name,
-        Icon: mm.PhosphorIcon ?? "",
+        PhosphorIcon: mm.PhosphorIcon ?? "",
         IsDirectLink: mm.IsDirectLink ?? 0,
         DirectUrl: mm.DirectUrl ?? "",
         ModuleUID: moduleOf(mm.ModuleUID),
@@ -748,7 +775,7 @@ export class SignupService {
         UrlPath: sm.UrlPath ?? "",
         ParentSubMenuUID: oldParent && subMenuMap.has(oldParent) ? subMenuMap.get(oldParent) : null,
         IsParent: sm.IsParent ?? 0,
-        Icon: sm.PhosphorIcon ?? "",
+        PhosphorIcon: sm.PhosphorIcon ?? "",
         ModuleUID: moduleUID,
         Sorting: sm.Sorting ?? 0,
         IsActive: isActive,

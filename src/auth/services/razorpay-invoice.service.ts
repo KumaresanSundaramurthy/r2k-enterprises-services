@@ -427,8 +427,8 @@ export class RazorpayInvoiceService {
         const fy = billingFy("long");
 
         await erpKnexWrite.raw(
-          "UPDATE Billing.OrgSubscriptionTbl SET SectorPlanUID=?, FinancialYear=?, StartDate=?, EndDate=?, Status='Active', GracePeriodDays=?, UpdatedBy=NULL, UpdatedOn=? WHERE OrgUID=? AND Status NOT IN ('Cancelled') ORDER BY StartDate DESC LIMIT 1",
-          [sectorPlanUID, fy, now, endDate, Number(planRow.GracePeriodDays), now, orgUID]
+          "UPDATE Billing.OrgSubscriptionTbl SET SectorPlanUID=?, FinancialYear=?, EndDate=?, Status='Active', GracePeriodDays=?, UpdatedBy=NULL, UpdatedOn=? WHERE OrgUID=? AND Status NOT IN ('Cancelled') ORDER BY StartDate DESC LIMIT 1",
+          [sectorPlanUID, fy, endDate, Number(planRow.GracePeriodDays), now, orgUID]
         );
 
         await this.billingOps.applyPlanMenuFilter(orgUID, sectorPlanUID);
@@ -486,7 +486,7 @@ export class RazorpayInvoiceService {
     } else if (flow === "renewal") {
       await erpKnexWrite("Billing.OrgSubscriptionTbl")
         .where("OrgSubUID", orgSubUID)
-        .update({ SectorPlanUID: sectorPlanUID, Status: "Active", StartDate: now, EndDate: endDate });
+        .update({ SectorPlanUID: sectorPlanUID, Status: "Active", EndDate: endDate });
 
       await erpKnexWrite("Billing.SubscriptionOrdersTbl").insert({
         OrgUID: orgUID, SectorPlanUID: sectorPlanUID, OrgSubUID: orgSubUID, RenewalType: "Renewal",

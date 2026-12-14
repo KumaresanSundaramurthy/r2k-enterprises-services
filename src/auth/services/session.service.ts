@@ -21,15 +21,10 @@ interface BuiltSession {
 
 export interface CreatedSession {
   token: string;
-  refreshToken: string;
   expiresIn: number;
   redisKey: string;
 }
 
-export interface RefreshedTokens {
-  token: string;
-  refreshToken: string;
-}
 
 const USER_CACHE_TYPES = ["menus", "submenus", "modules", "settings", "userinfo"];
 
@@ -50,11 +45,12 @@ export class SessionService {
     private readonly tokens: AuthTokenService
   ) {}
 
-  async createSession(user: ErpUserRow, loginType: string, attemptedUsername: string, meta: RequestMeta): Promise<CreatedSession> {
+  async createSession(user: ErpUserRow, loginType: string, attemptedUsername: string, meta: RequestMeta, signupMode = false): Promise<CreatedSession> {
     const built = await this.buildSession(user);
     const userUID = toInt(user.UserUID);
     const orgToken = user.OrgToken ?? "";
-    const ttl = this.tokens.sessionTtlSeconds;
+    /* signupMode: cap JWT + Redis TTL to SIGNUP_EXPIRE_SECS so the user is nudged to pick a plan before getting a full session. */
+    const ttl = signupMode ? Math.min(this.tokens.sessionTtlSeconds, this.tokens.signupTtlSeconds) : this.tokens.sessionTtlSeconds;
 
     const auditId = await this.securityRepository
       .insertLoginAudit({
@@ -95,14 +91,25 @@ export class SessionService {
     await this.redis.set(this.redis.envKey(`UserActiveSession_${userUID}`), sessionToken, ttl);
     await this.writeUserCaches(userUID, orgToken, built, user, ttl);
 
-    const { token: refreshToken, jti } = this.tokens.signRefreshToken(redisKey, toInt(user.UserOrgUID), userUID);
-    await this.upstash.set(this.redis.envKey(`rt-sess-${userUID}`), { jti }, ttl);
-
-    return { token: this.tokens.signSession(redisKey), refreshToken, expiresIn: this.tokens.jwtTtlSeconds, redisKey };
+    /* Clamp JWT expiry to subscription grace-end so an expiring subscription is enforced. */
+    const sub = built.payload.Subscription;
+    let graceEndTs = 0;
+    if (sub?.EndDate) {
+      const end = parseDateTime(sub.EndDate);
+      if (end) {
+        graceEndTs = Math.floor(end.getTime() / 1000) + (sub.GracePeriodDays ?? 7) * 86400;
+      }
+    }
+    const nowSecs = Math.floor(Date.now() / 1000);
+    const token = this.tokens.signSession(redisKey, graceEndTs, signupMode ? this.tokens.signupTtlSeconds : undefined);
+    const remaining = graceEndTs > nowSecs ? graceEndTs - nowSecs : 0;
+    const isFullyExpired = graceEndTs > 0 && graceEndTs <= nowSecs;
+    const expiresIn = remaining > 0 && remaining < ttl ? remaining : isFullyExpired ? this.tokens.signupTtlSeconds : ttl;
+    return { token, expiresIn, redisKey };
   }
 
-  // Auth::refreshTokens + Globalservice::refreshUserCache — re-reads role menus, permissions and the session payload.
-  async refreshSession(session: ErpSessionContext): Promise<void> {
+  // Globalservice::refreshUserCache — re-reads role menus, permissions and the session payload.
+  async refreshSession(session: ErpSessionContext, extendToFull = false): Promise<void> {
     const userUID = toInt(session.data.User.UserUID);
     const roleUID = toInt(session.data.User.RoleUID);
     const orgToken = String(session.data.Org.OrgToken ?? "");
@@ -119,7 +126,8 @@ export class SessionService {
 
     const built = await this.buildSession(user);
     const remainingTtl = await this.redis.ttl(session.key);
-    const ttl = remainingTtl > 0 ? remainingTtl : this.tokens.sessionTtlSeconds;
+    /* extendToFull: used after payment so the session gets a full TTL instead of the leftover. */
+    const ttl = extendToFull ? this.tokens.sessionTtlSeconds : (remainingTtl > 0 ? remainingTtl : this.tokens.sessionTtlSeconds);
 
     // Keep the single-session token and audit id so the refresh does not end the session.
     // Preserve previous-login info: DB was already updated to NOW before this refresh runs.
@@ -130,32 +138,6 @@ export class SessionService {
     await this.redis.set(session.key, built.payload, ttl);
     await this.writeUserCaches(userUID, orgToken, built, user, ttl);
     await this.redis.del(this.redis.orgKey("org-info", orgToken));
-  }
-
-  /* Validates a refresh token against the Upstash hash and issues a new short JWT + rotated refresh token. */
-  async refreshTokens(refreshToken: string): Promise<RefreshedTokens> {
-    const claims = this.tokens.verifyRefreshToken(refreshToken);
-    const userUID = claims.userUID;
-
-    const stored = await this.upstash.get<{ jti: string }>(this.redis.envKey(`rt-sess-${userUID}`));
-    if (!stored || stored.jti !== claims.jti) {
-      throw new Error("Refresh token has been revoked. Please sign in again.");
-    }
-
-    const data = await this.redis.get<ErpSessionPayload>(claims.key);
-    if (!data || !data.User) {
-      throw new Error("Session not found. Please sign in again.");
-    }
-
-    const ttl = this.tokens.sessionTtlSeconds;
-    const newJwt = this.tokens.signSession(claims.key);
-    const { token: newRefresh, jti: newJti } = this.tokens.signRefreshToken(claims.key, claims.orgUID, userUID);
-
-    await this.upstash.set(this.redis.envKey(`rt-sess-${userUID}`), { jti: newJti }, ttl);
-    // Extend Redis session TTL so it lives as long as the new refresh token.
-    await this.redis.set(claims.key, data, ttl);
-
-    return { token: newJwt, refreshToken: newRefresh };
   }
 
   // Login::logout — closes the audit row, revokes the single-session token and clears user/org caches.
@@ -172,7 +154,6 @@ export class SessionService {
       if (userUID > 0) {
         await this.revokeActiveSession(userUID);
         await this.redis.del(...USER_CACHE_TYPES.map((type) => this.redis.userKey(type, userUID, orgToken)));
-        await this.upstash.del(this.redis.envKey(`rt-sess-${userUID}`)).catch(() => undefined);
       }
 
       const roleUID = toInt(data.User.RoleUID);
@@ -192,7 +173,6 @@ export class SessionService {
   // Ends whatever session the user currently has (after a password change or reset).
   async revokeActiveSession(userUID: number): Promise<void> {
     await this.redis.del(this.redis.envKey(`UserActiveSession_${userUID}`));
-    await this.upstash.del(this.redis.envKey(`rt-sess-${userUID}`)).catch(() => undefined);
     await this.userRepository.clearSessionToken(userUID);
   }
 

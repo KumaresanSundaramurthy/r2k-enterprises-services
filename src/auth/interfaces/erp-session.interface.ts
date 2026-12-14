@@ -37,6 +37,7 @@ export interface ErpJwtClaims {
   iat?: number;
   nbf?: number;
   exp?: number;
+  subEnd?: number; // subscription grace-end Unix timestamp; 0 = no subscription end date
 }
 
 export interface ErpSessionContext {
@@ -45,13 +46,3 @@ export interface ErpSessionContext {
   data: ErpSessionPayload;
 }
 
-export interface ErpRefreshClaims {
-  type: "refresh";
-  key: string;
-  orgUID: number;
-  userUID: number;
-  jti: string;
-  iss?: string;
-  iat?: number;
-  exp?: number;
-}

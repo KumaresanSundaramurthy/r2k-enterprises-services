@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, UseFilters, Use
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { Allow } from "class-validator";
 import { Request } from "express";
-import { CiJwtGuard } from "../../common/guards/ci-jwt.guard";
+import { AllowExpiredSub, CiJwtGuard } from "../../common/guards/ci-jwt.guard";
 import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess, CiValidationError } from "../../core/response/ci-response";
 import { toInt } from "../../common/utils/php-compat";
@@ -28,6 +28,7 @@ class ChangePlanDto {
 @ApiBearerAuth()
 @Controller("api/subscribe")
 @UseGuards(CiJwtGuard)
+@AllowExpiredSub()
 @UseFilters(CiExceptionFilter)
 export class SubscribeController {
   constructor(

@@ -1,7 +1,6 @@
 import { Injectable, UnauthorizedException } from "@nestjs/common";
 import { JwtService } from "@nestjs/jwt";
-import { randomUUID } from "crypto";
-import { ErpJwtClaims, ErpRefreshClaims } from "../interfaces/erp-session.interface";
+import { ErpJwtClaims } from "../interfaces/erp-session.interface";
 
 export type ShortLivedPurpose = "login_step2" | "force_password_change" | "oauth_state";
 
@@ -22,19 +21,37 @@ interface ShortLivedClaims {
 export class AuthTokenService {
   constructor(private readonly jwtService: JwtService) {}
 
-  /* Full session duration — Redis TTL and refresh token TTL. */
   get sessionTtlSeconds(): number {
-    return Number(process.env.LOGIN_EXPIRE_SECS) || 7200;
+    return Number(process.env.LOGIN_EXPIRE_SECS) || 43200;
   }
 
   get jwtTtlSeconds(): number {
     return this.sessionTtlSeconds;
   }
 
-  signSession(redisKey: string): string {
+  /** TTL for signup-mode sessions — user must complete onboarding / payment before the full session is granted. */
+  get signupTtlSeconds(): number {
+    return Number(process.env.SIGNUP_EXPIRE_SECS) || 7200;
+  }
+
+  /* graceEndTs: Unix timestamp when the subscription grace period ends (0 = no subscription end).
+     When set and within the session TTL, the JWT expires at the subscription end so the
+     ExpiredException handler can route to renewal instead of login.
+     maxOverride: cap maxTtl to this value (e.g. 7200 for signup mode). */
+  signSession(redisKey: string, graceEndTs = 0, maxOverride?: number): string {
+    const now = Math.floor(Date.now() / 1000);
+    const maxTtl = maxOverride ?? this.jwtTtlSeconds;
+    const remaining = graceEndTs > now ? graceEndTs - now : 0;
+    /* Fully expired (past grace period): allow only SIGNUP_EXPIRE_SECS — user can only make a payment. */
+    const isFullyExpired = graceEndTs > 0 && graceEndTs <= now;
+    /* When subscription expires within the normal session window, extend the JWT by SIGNUP_EXPIRE_SECS
+       so the user still has a live session after grace ends to reach the payment page and complete renewal. */
+    const expiresIn = remaining > 0 && remaining < maxTtl
+      ? remaining + this.signupTtlSeconds
+      : isFullyExpired ? this.signupTtlSeconds : maxTtl;
     return this.jwtService.sign(
-      { key: redisKey, iss: process.env.HTTP_HOST || "" },
-      { expiresIn: this.jwtTtlSeconds, notBefore: 0 }
+      { key: redisKey, iss: process.env.HTTP_HOST || "", subEnd: graceEndTs },
+      { expiresIn, notBefore: 0 }
     );
   }
 
@@ -53,27 +70,6 @@ export class AuthTokenService {
       return claims.key ?? null;
     } catch {
       return null;
-    }
-  }
-
-  signRefreshToken(key: string, orgUID: number, userUID: number): { token: string; jti: string } {
-    const jti = randomUUID();
-    const token = this.jwtService.sign(
-      { type: "refresh", key, orgUID, userUID, jti, iss: process.env.HTTP_HOST || "" },
-      { expiresIn: this.sessionTtlSeconds }
-    );
-    return { token, jti };
-  }
-
-  verifyRefreshToken(token: string): ErpRefreshClaims {
-    try {
-      const claims = this.jwtService.verify<ErpRefreshClaims>(token, { algorithms: ["HS256"] });
-      if (claims.type !== "refresh" || !claims.key || !claims.jti) {
-        throw new UnauthorizedException("Invalid refresh token.");
-      }
-      return claims;
-    } catch {
-      throw new UnauthorizedException("Refresh token is invalid or expired. Please sign in again.");
     }
   }
 

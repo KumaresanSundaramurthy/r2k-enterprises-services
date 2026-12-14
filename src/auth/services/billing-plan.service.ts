@@ -320,8 +320,8 @@ export class BillingPlanService {
 
     /* 4. Update OrgSubscriptionTbl */
     await erpKnexWrite.raw(
-      "UPDATE Billing.OrgSubscriptionTbl SET SectorPlanUID=?, FinancialYear=?, StartDate=?, EndDate=?, Status='Active', GracePeriodDays=?, UpdatedBy=?, UpdatedOn=? WHERE OrgUID=? AND Status NOT IN ('Cancelled') ORDER BY StartDate DESC LIMIT 1",
-      [newSectorPlanUID, fyValue, now, endDate, toInt(plan.GracePeriodDays), userUID || null, now, orgUID]
+      "UPDATE Billing.OrgSubscriptionTbl SET SectorPlanUID=?, FinancialYear=?, EndDate=?, Status='Active', GracePeriodDays=?, UpdatedBy=?, UpdatedOn=? WHERE OrgUID=? AND Status NOT IN ('Cancelled') ORDER BY StartDate DESC LIMIT 1",
+      [newSectorPlanUID, fyValue, endDate, toInt(plan.GracePeriodDays), userUID || null, now, orgUID]
     );
 
     /* 5. Get OrgSubUID after update */
@@ -361,7 +361,7 @@ export class BillingPlanService {
           paymentData.paymentId ?? "",
           paymentData.gatewaySignature ?? "",
           paymentData.mode ?? "Manual",
-          now, ""
+          now, "", endDate
         )
         .catch((err: unknown) => TelegramNotifier.error("BillingPlanService::changePlan createPaymentAndInvoice", err, { orgUID, orderUID }));
     }
@@ -386,8 +386,8 @@ export class BillingPlanService {
     const fyValue = billingFy("long");
 
     await erpKnexWrite.raw(
-      "UPDATE Billing.OrgSubscriptionTbl SET SectorPlanUID=?, FinancialYear=?, StartDate=?, EndDate=?, Status='Active', GracePeriodDays=?, UpdatedBy=?, UpdatedOn=? WHERE OrgUID=? AND Status NOT IN ('Cancelled') ORDER BY StartDate DESC LIMIT 1",
-      [newSectorPlanUID, fyValue, now, endDate, toInt(plan.GracePeriodDays), userUID || null, now, orgUID]
+      "UPDATE Billing.OrgSubscriptionTbl SET SectorPlanUID=?, FinancialYear=?, EndDate=?, Status='Active', GracePeriodDays=?, UpdatedBy=?, UpdatedOn=? WHERE OrgUID=? AND Status NOT IN ('Cancelled') ORDER BY StartDate DESC LIMIT 1",
+      [newSectorPlanUID, fyValue, endDate, toInt(plan.GracePeriodDays), userUID || null, now, orgUID]
     );
 
     await this.billingOps.applyPlanMenuFilter(orgUID, newSectorPlanUID, userUID);

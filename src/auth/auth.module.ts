@@ -10,7 +10,6 @@ import { CiCheckoutController } from "./controllers/ci-checkout.controller";
 import { SubscribeController } from "./controllers/subscribe.controller";
 import { SubscriptionController } from "./controllers/subscription.controller";
 import { RenewalController } from "./controllers/renewal.controller";
-import { RenewalTokenGuard } from "./guards/renewal-token.guard";
 import { SignupService } from "./services/signup.service";
 import { SubscriptionBillingService } from "./services/subscription-billing.service";
 import { BillingPlanService } from "./services/billing-plan.service";
@@ -48,7 +47,6 @@ import { SubscriptionCheckService } from "./services/subscription-check.service"
     SignupService,
     SubscriptionBillingService,
     BillingPlanService,
-    RenewalTokenGuard,
     RazorpaySubscriptionService,
     RazorpayInvoiceService,
     SubscriptionCheckoutService,

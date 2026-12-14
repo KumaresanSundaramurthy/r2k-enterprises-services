@@ -2,7 +2,8 @@ import { Body, Controller, HttpCode, HttpStatus, Post, Req, UseFilters, UseGuard
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { Allow } from "class-validator";
 import { Request } from "express";
-import { CiJwtGuard } from "../../common/guards/ci-jwt.guard";
+import { AllowExpiredSub, CiJwtGuard } from "../../common/guards/ci-jwt.guard";
+import { CiServerGuard } from "../../common/guards/ci-server.guard";
 import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess } from "../../core/response/ci-response";
 import { toInt } from "../../common/utils/php-compat";
@@ -10,6 +11,8 @@ import { RazorpaySubscriptionService } from "../services/razorpay-subscription.s
 import { SubscriptionCheckoutService } from "../services/subscription-checkout.service";
 import { ErpSessionPayload } from "../interfaces/erp-session.interface";
 import { RedisService } from "../../common/redis/redis.service";
+import { AuthTokenService } from "../services/auth-token.service";
+import { SessionService } from "../services/session.service";
 
 class CreateSubscriptionOrderDto {
   @Allow() orgId!: number;
@@ -27,6 +30,10 @@ class ConfirmSubscriptionPaymentDto {
   @Allow() razorpaySignature!: string;
 }
 
+class ReissueJwtDto {
+  @Allow() sessionKey!: string;
+}
+
 /**
  * Browser-direct billing checkout endpoints — called from the billingcheckout view JS with
  * the ERP JWT (Authorization: Bearer <token>), injected by $.ajaxPrefilter in footer_script.php.
@@ -34,17 +41,20 @@ class ConfirmSubscriptionPaymentDto {
 @ApiTags("Billing (checkout)")
 @ApiBearerAuth()
 @Controller("api/billing")
-@UseGuards(CiJwtGuard)
+@AllowExpiredSub()
 @UseFilters(CiExceptionFilter)
 export class CiCheckoutController {
   constructor(
     private readonly razorpay: RazorpaySubscriptionService,
     private readonly checkout: SubscriptionCheckoutService,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly tokens: AuthTokenService,
+    private readonly sessionService: SessionService
   ) {}
 
   @Post("createSubscriptionOrder")
   @HttpCode(HttpStatus.OK)
+  @UseGuards(CiJwtGuard)
   @ApiOperation({ summary: "Create a Razorpay order for a subscription plan — returns order details for the Razorpay checkout widget" })
   async createSubscriptionOrder(@Body() dto: CreateSubscriptionOrderDto, @Req() req: Request) {
     const session = await this._readSession(req);
@@ -57,6 +67,7 @@ export class CiCheckoutController {
 
   @Post("confirmSubscriptionPayment")
   @HttpCode(HttpStatus.OK)
+  @UseGuards(CiJwtGuard)
   @ApiOperation({ summary: "Verify Razorpay signature, activate subscription, refresh session, and return redirect URL" })
   async confirmSubscriptionPayment(@Body() dto: ConfirmSubscriptionPaymentDto, @Req() req: Request) {
     const result = await this.checkout.confirmPayment({
@@ -70,6 +81,27 @@ export class CiCheckoutController {
       req,
     });
     return ciSuccess(result);
+  }
+
+  /* ── Server-to-server: CI3 calls this after payment to get a fresh JWT ── */
+  @Post("reissueJwt")
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(CiServerGuard)
+  @ApiOperation({ summary: "Issue a fresh session JWT for an existing Redis session key — called by CI3 after a successful subscription payment" })
+  async reissueJwt(@Body() dto: ReissueJwtDto) {
+    const sessionKey = (dto.sessionKey ?? "").trim();
+    if (!sessionKey) return ciSuccess({ token: "", ttlSeconds: 0 });
+
+    const session = await this.redis.get<ErpSessionPayload>(sessionKey);
+    if (!session) return ciSuccess({ token: "", ttlSeconds: 0 });
+
+    /* Rebuild the session from DB (picks up the new Active subscription status)
+       and extend TTL to the full 12 h — payment has cleared the expiry. */
+    await this.sessionService.refreshSession({ key: sessionKey, token: "", data: session }, true);
+
+    const fullTtl  = this.tokens.sessionTtlSeconds;
+    const freshToken = this.tokens.signSession(sessionKey, 0);
+    return ciSuccess({ token: freshToken, ttlSeconds: fullTtl });
   }
 
   private async _readSession(req: Request): Promise<ErpSessionPayload | null> {

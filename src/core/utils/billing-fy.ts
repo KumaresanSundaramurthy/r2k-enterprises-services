@@ -20,9 +20,9 @@ export function billingFy(format: "long" | "code" | "full" = "long"): string {
 }
 
 /**
- * Subscription plan end date: 23:59:59 IST of the day that is `durationDays` from now
- * (or from `prevEndDateStr` when that date is still in the future), stored as UTC.
- * Mirrors CI3's _calcEndDate() / gmmktime(...) - 19800.
+ * Subscription plan end date: exact renewal timestamp + durationDays, stored as UTC.
+ * Extends from prevEndDateStr when that date is still in the future (mid-cycle upgrade/renewal),
+ * otherwise starts from now (expired or new subscription).
  *
  * @param durationDays    Days to add (minimum 1)
  * @param prevEndDateStr  Optional existing end date to extend from (ISO or MySQL datetime)
@@ -32,16 +32,11 @@ export function calcPlanEndDate(durationDays: number, prevEndDateStr?: string | 
   const nowTs = Math.floor(Date.now() / 1000);
   let baseTs = nowTs;
   if (prevEndDateStr) {
-    const prevTs = Math.floor(new Date(String(prevEndDateStr).replace(" ", "T")).getTime() / 1000);
+    const prevTs = Math.floor(new Date(String(prevEndDateStr).replace(" ", "T") + "Z").getTime() / 1000);
     if (prevTs > nowTs) baseTs = prevTs;
   }
   const futureTs = baseTs + Math.max(1, durationDays) * 86400;
-  const istDate = new Date(futureTs * 1000 + IST_OFFSET_MS);
-  const y = istDate.getUTCFullYear();
-  const m = istDate.getUTCMonth();
-  const d = istDate.getUTCDate();
-  const eodUtcMs = Date.UTC(y, m, d, 23, 59, 59) - IST_OFFSET_MS;
-  return new Date(eodUtcMs).toISOString().replace("T", " ").slice(0, 19);
+  return new Date(futureTs * 1000).toISOString().replace("T", " ").slice(0, 19);
 }
 
 /**

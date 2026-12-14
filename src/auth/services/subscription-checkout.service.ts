@@ -101,8 +101,14 @@ export class SubscriptionCheckoutService {
     const subStatus = sessionData?.Subscription?.Status ?? "";
     const isOnboardingDone = toInt(sessionData?.Org?.IsOnboardingComplete ?? 1);
 
+    /* subEnd JWT claim is the definitive expiry signal — it was set when the JWT was clamped.
+       If subEnd > 0 and now >= subEnd, the subscription was expired when this JWT was issued,
+       regardless of what the (possibly stale) Redis session Status says. */
+    const jwtSubEnd = Number(jwtClaims?.subEnd ?? 0);
+    const isSubExpiredByJwt = jwtSubEnd > 0 && Math.floor(Date.now() / 1000) >= jwtSubEnd;
+
     const flow: "signup" | "renewal" | "upgrade" =
-      subStatus === "Expired" ? "renewal" : subStatus === "Active" ? "upgrade" : "signup";
+      (subStatus === "Expired" || isSubExpiredByJwt) ? "renewal" : subStatus === "Active" ? "upgrade" : "signup";;
 
     /* Fetch plan + orgSub */
     const plan = await this.billingOps.getSectorPlan(sectorPlanUID);
@@ -146,7 +152,7 @@ export class SubscriptionCheckoutService {
     } else if (flow === "renewal") {
       await erpKnexWrite("Billing.OrgSubscriptionTbl")
         .where({ OrgSubUID: orgSubUID })
-        .update({ SectorPlanUID: sectorPlanUID, Status: "Active", StartDate: now, EndDate: endDate });
+        .update({ SectorPlanUID: sectorPlanUID, Status: "Active", EndDate: endDate });
 
       const [newUID] = await erpKnexWrite("Billing.SubscriptionOrdersTbl").insert({
         OrgUID: orgUID, SectorPlanUID: sectorPlanUID, OrgSubUID: orgSubUID,
@@ -158,7 +164,7 @@ export class SubscriptionCheckoutService {
       await erpKnexWrite("Billing.OrgSubscriptionTbl").where({ OrgSubUID: orgSubUID }).update({ OrderUID: resolvedOrderUID });
 
     } else {
-      /* upgrade */
+      /* upgrade — subscription is active; only the plan changes, EndDate is unchanged */
       const [newUID] = await erpKnexWrite("Billing.SubscriptionOrdersTbl").insert({
         OrgUID: orgUID, SectorPlanUID: sectorPlanUID, OrgSubUID: orgSubUID,
         RenewalType: "Upgrade", DueDate: now,
@@ -189,7 +195,7 @@ export class SubscriptionCheckoutService {
     if (resolvedOrderUID > 0) {
       const renewalTypeMap: Record<string, string> = { signup: "New", renewal: "Renewal", upgrade: "Upgrade" };
       this.billingOps
-        .createPaymentAndInvoice(orgUID, resolvedOrderUID, plan, renewalTypeMap[flow] ?? "New", razorpayOrderId, razorpayPaymentId, razorpaySignature, paymentMode, now, bankRrn)
+        .createPaymentAndInvoice(orgUID, resolvedOrderUID, plan, renewalTypeMap[flow] ?? "New", razorpayOrderId, razorpayPaymentId, razorpaySignature, paymentMode, now, bankRrn, endDate)
         .catch((err) => TelegramNotifier.error("SubscriptionCheckoutService::createPaymentAndInvoice", err, { orgUID, resolvedOrderUID }));
     }
 
@@ -205,6 +211,20 @@ export class SubscriptionCheckoutService {
       await this.session.refreshSession(sessionContext).catch((err) => {
         TelegramNotifier.error("SubscriptionCheckoutService::refreshSession", err, { orgUID });
       });
+    }
+
+    /* Directly patch subscription fields in Redis after refreshSession.
+       refreshSession reads from erpKnexRead which may return stale data (read-replica lag)
+       and would overwrite Redis with the old Expired status. This patch guarantees the
+       CI3 middleware sees Active status and the correct EndDate on the very next request. */
+    if (sessionKey) {
+      const patched = await this.redis.get<ErpSessionPayload>(sessionKey);
+      if (patched?.Subscription) {
+        patched.Subscription.Status = "Active";
+        patched.Subscription.EndDate = endDate;
+        /* Reset to full session TTL — user was on a 2 h expired-sub window; payment succeeded so restore normal 12 h session. */
+        await this.redis.set(sessionKey, patched, Number(process.env.LOGIN_EXPIRE_SECS) || 43200);
+      }
     }
 
     const redirect =

@@ -1,5 +1,4 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { randomBytes } from "crypto";
 import { MailService } from "../../common/mail/mail.service";
 import { RedisService } from "../../common/redis/redis.service";
 import { nowDateTime, parseDateTime, phpDate, toInt, todayDate } from "../../common/utils/php-compat";
@@ -149,13 +148,6 @@ export class SubscriptionCheckService {
 
   async getAllPlanModules(): Promise<AllPlanModuleRow[]> {
     return this.subscriptionRepository.getAllPlanModules();
-  }
-
-  // One-time token the renew page uses to identify the org (same Redis key CI3 reads).
-  async createRenewToken(orgUID: number): Promise<string> {
-    const token = randomBytes(16).toString("hex");
-    await this.redis.set(this.redis.envKey(`rnt_${token}`), { orgUID, createdAt: Math.floor(Date.now() / 1000) }, 604800);
-    return token;
   }
 
   private async sendExpiryWarning(userUID: number, daysRemaining: number): Promise<void> {

@@ -35,9 +35,7 @@ export interface LoginResult {
   nextStep: LoginNextStep;
   message?: string;
   token?: string;
-  refreshToken?: string;
   expiresIn?: number;
-  renewToken?: string;
   changeToken?: string;
   user?: Record<string, unknown>;
   subscription?: Omit<SubscriptionCheck, "plan">;
@@ -237,30 +235,26 @@ export class LoginService {
   }
 
   // Shared by password and social login: subscription check, session creation and next-step routing.
-  async completeLogin(user: ErpUserRow, loginType: string, attemptedUsername: string, meta: RequestMeta): Promise<LoginResult> {
+  async completeLogin(user: ErpUserRow, loginType: string, attemptedUsername: string, meta: RequestMeta, signupMode = false): Promise<LoginResult> {
     const userUID = toInt(user.UserUID);
     const subscription = await this.subscriptions.check(userUID);
     // Expired orgs are still allowed in so they can renew
     await this.subscriptions.logLoginAttempt(userUID, attemptedUsername, subscription.status, meta);
 
-    const session = await this.sessions.createSession(user, loginType, attemptedUsername, meta);
+    const session = await this.sessions.createSession(user, loginType, attemptedUsername, meta, signupMode);
 
     let nextStep: LoginNextStep = "DASHBOARD";
-    let renewToken: string | undefined;
     if (subscription.status === "PendingPayment") {
       nextStep = user.IsOnboardingComplete !== null && !phpBool(user.IsOnboardingComplete) ? "ONBOARDING" : "SUBSCRIBE";
     } else if (!subscription.isValid) {
       nextStep = "RENEW";
-      renewToken = await this.subscriptions.createRenewToken(toInt(user.UserOrgUID));
     }
 
     const { plan: _plan, ...subscriptionSummary } = subscription;
     return {
       nextStep,
       token: session.token,
-      refreshToken: session.refreshToken,
       expiresIn: session.expiresIn,
-      renewToken,
       user: this.toUserSummary(user),
       subscription: subscriptionSummary,
     };

@@ -11,7 +11,7 @@ import { LoginService } from "../services/login.service";
 import { SessionService } from "../services/session.service";
 import { RedisService } from "../../common/redis/redis.service";
 import { getRequestMeta } from "../utils/device-info";
-import { clearRefreshCookie, clearSessionCookie, readRefreshToken, readSessionToken, setRefreshCookie, setSessionCookie } from "../utils/session-cookie";
+import { clearSessionCookie, readSessionToken, setSessionCookie } from "../utils/session-cookie";
 
 @ApiTags("Auth")
 @Controller("api/auth")
@@ -50,7 +50,7 @@ export class AuthController {
     summary: "Login step 2 — password",
     description:
       "Send loginToken (from step 1) or identifier, plus password. On success returns the session token (also set as " +
-      "the shared session cookie) and nextStep: DASHBOARD, SUBSCRIBE, RENEW (with renewToken) or ONBOARDING. If the " +
+      "the shared session cookie) and nextStep: DASHBOARD, SUBSCRIBE, RENEW or ONBOARDING. If the " +
       "password is older than 180 days, nextStep is FORCE_PASSWORD_CHANGE with a changeToken and no session.",
   })
   async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
@@ -58,11 +58,7 @@ export class AuthController {
     if (result.token && result.expiresIn) {
       setSessionCookie(res, result.token, result.expiresIn);
     }
-    if (result.refreshToken) {
-      setRefreshCookie(res, result.refreshToken, this.tokens.sessionTtlSeconds);
-    }
-    const { refreshToken: _rt, ...safeResult } = result;
-    return safeResult;
+    return result;
   }
 
   @Post("login/send-otp")
@@ -80,11 +76,7 @@ export class AuthController {
     if (result.token && result.expiresIn) {
       setSessionCookie(res, result.token, result.expiresIn);
     }
-    if (result.refreshToken) {
-      setRefreshCookie(res, result.refreshToken, this.tokens.sessionTtlSeconds);
-    }
-    const { refreshToken: _rt, ...safeResult } = result;
-    return safeResult;
+    return result;
   }
 
   @Post("logout")
@@ -104,27 +96,7 @@ export class AuthController {
       if (key) await this.sessionService.destroySession(key).catch(() => undefined);
     }
     clearSessionCookie(res);
-    clearRefreshCookie(res);
     return { message: "Logged out." };
-  }
-
-  @Post("login/refresh")
-  @HttpCode(HttpStatus.OK)
-  @ApiOperation({
-    summary: "Token refresh — issue new short-lived JWT from a valid refresh token",
-    description:
-      "Reads the HttpOnly refresh cookie, validates it against the Upstash session hash, and issues a new " +
-      "short-lived JWT (and rotated refresh token). Call this when a services request returns 401 tokenExpired.",
-  })
-  async tokenRefresh(@Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const refreshToken = readRefreshToken(req);
-    if (!refreshToken) {
-      return { error: true, message: "No refresh token. Please sign in again.", sessionExpired: true };
-    }
-    const tokens = await this.sessionService.refreshTokens(refreshToken);
-    setSessionCookie(res, tokens.token, this.tokens.jwtTtlSeconds);
-    setRefreshCookie(res, tokens.refreshToken, this.tokens.sessionTtlSeconds);
-    return { ok: true, token: tokens.token };
   }
 
   @Post("refresh")

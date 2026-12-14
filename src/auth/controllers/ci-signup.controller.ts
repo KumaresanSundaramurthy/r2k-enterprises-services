@@ -11,8 +11,8 @@ import { getRequestMeta } from "../utils/device-info";
 /**
  * CI3 Signup::doSignup. CI3 calls it server-to-server with PublicServiceToken (forwarding the visitor's IP and
  * user agent) and copies the session cookies to its own domain, as it does for api/auth/login.
- * Cookies are intentionally NOT set here — CI3 reads token + refreshToken from the JSON body and sets
- * the cookies on its own domain so they work on both localhost and the stage URL.
+ * Cookies are intentionally NOT set here — CI3 reads token from the JSON body and sets
+ * the cookie on its own domain so it works on both localhost and the stage URL.
  */
 @ApiTags("Signup")
 @ApiBearerAuth()
@@ -31,7 +31,7 @@ export class CiSignupController {
     description:
       "Form fields as CI3's signup page posts them (OrgName, BrandName, ShortCode, OrgMobile, OrgEmail, GSTIN, StateCode, " +
       "StateName, TimezoneUID, Addr*, AdminFirstName, AdminLastName, AdminUsername, AdminPassword, ConfirmPassword, " +
-      "SectorPlanUID). Returns {Error, Message, IsPaidPlan, nextStep, token, expiresIn, refreshToken}; CI3 sets the cookies.",
+      "SectorPlanUID). Returns {Error, Message, IsPaidPlan, nextStep, token, expiresIn}; CI3 sets the cookie.",
   })
   async doSignup(@Body() body: Record<string, unknown>, @Req() req: Request) {
     const result = await this.signup.doSignup(body ?? {}, getRequestMeta(req));
@@ -45,7 +45,7 @@ export class CiSignupController {
     summary: "Google sign-up: sign in an existing account, or create a new organisation from the Google profile",
     description:
       "credential = the Google ID token from the button; SectorPlanUID = plan chosen (0 = none). Returns {Error, Redirect " +
-      "(dashboard / subscribe / onboarding), IsPaidPlan, nextStep, token, expiresIn, refreshToken}; CI3 sets the cookies.",
+      "(dashboard / subscribe / onboarding), IsPaidPlan, nextStep, token, expiresIn}; CI3 sets the cookie.",
   })
   async googleAuth(@Body() body: Record<string, unknown>, @Req() req: Request) {
     const result = await this.signup.googleAuth(String(body?.credential ?? "").trim(), toInt(body?.SectorPlanUID), getRequestMeta(req));

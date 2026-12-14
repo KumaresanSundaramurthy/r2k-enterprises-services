@@ -251,7 +251,8 @@ export class SubscriptionBillingService {
     rpSignature: string,
     paymentMode: string,
     now: string,
-    bankRrn: string = ""
+    bankRrn: string = "",
+    endDate: string = ""
   ): Promise<void> {
     if (orderUID <= 0) return;
 
@@ -316,6 +317,8 @@ export class SubscriptionBillingService {
         TaxRate: taxRate,
         TaxAmount: taxAmt,
         TotalAmount: totalAmt,
+        FromDatetime: now,
+        ToDatetime: endDate || null,
         PDFPath: null,
       });
 
