@@ -10,6 +10,7 @@ import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
 import { RedisService } from "../../common/redis/redis.service";
 import { SessionService } from "../services/session.service";
 import { SubscriptionBillingService } from "../services/subscription-billing.service";
+import { SignupService } from "../services/signup.service";
 import { ErpSessionPayload, ErpSessionContext } from "../interfaces/erp-session.interface";
 import { erpKnexWrite } from "../../config/erp-knex";
 import { randomBytes } from "crypto";
@@ -34,7 +35,8 @@ export class SubscribeController {
   constructor(
     private readonly redis: RedisService,
     private readonly session: SessionService,
-    private readonly billingOps: SubscriptionBillingService
+    private readonly billingOps: SubscriptionBillingService,
+    private readonly signupService: SignupService
   ) {}
 
   /** Return available plans for the user's org — called directly from the subscribe page browser JS. */
@@ -88,6 +90,9 @@ export class SubscribeController {
     const newPlanUID = toInt(dto.sectorPlanUID);
 
     if (newPlanUID <= 0) throw new CiValidationError("Please select a plan.");
+
+    /* Capture before refreshSession() overwrites the Redis session and clears this flag */
+    const pendingSignupEmail = toInt(session.Org.PendingSignupEmail ?? 0) === 1;
 
     const flow = this._resolveFlow(String(session.Subscription?.Status ?? ""));
 
@@ -185,6 +190,11 @@ export class SubscribeController {
       }
 
       redirect = this._redirectForFlow(flow, session);
+
+      /* Google signup: send welcome + admin emails only after the free plan is fully activated */
+      if (pendingSignupEmail) {
+        this.signupService.sendSignupEmails(userUID, orgUID, newPlanUID);
+      }
     }
 
     return ciSuccess({

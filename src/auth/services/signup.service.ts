@@ -8,6 +8,7 @@ import { hashPassword, nowDateTime, toInt } from "../../common/utils/php-compat"
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
 import { RedisService } from "../../common/redis/redis.service";
 import { BillingService } from "../../modules/billing/billing.service";
+import { MailService } from "../../common/mail/mail.service";
 import { RolesRepository } from "../../modules/roles/roles.repository";
 import { ErpUserRepository } from "../repositories/erp-user.repository";
 import { RequestMeta } from "../utils/device-info";
@@ -57,6 +58,7 @@ export class SignupService {
     private readonly login: LoginService,
     private readonly emailVerification: EmailVerificationService,
     private readonly billing: BillingService,
+    private readonly mail: MailService,
     private readonly subscriptions: SubscriptionCheckService,
     private readonly rolesRepo: RolesRepository,
     private readonly redis: RedisService
@@ -93,6 +95,9 @@ export class SignupService {
       );
       checkoutUrl = `/billing/checkout?t=${token}`;
     }
+
+    /* Fire-and-forget notification emails — never block or fail the signup response. */
+    this.sendSignupEmails(registered.userUID, registered.orgUID, registered.sectorPlanUID);
 
     return { ...session, Message: "Organisation registered successfully!", IsPaidPlan: registered.isPaidPlan, checkoutUrl };
   }
@@ -329,6 +334,107 @@ export class SignupService {
     } catch {
       return {};
     }
+  }
+
+  /**
+   * Fire-and-forget: sends admin notification + user welcome emails after a new org is created.
+   * Reads all user/org details fresh from the DB so there is no dependency on form-field naming.
+   * Never throws — all failures are logged silently.
+   * @param userUID - newly created user UID
+   * @param orgUID - newly created org UID
+   * @param sectorPlanUID - chosen plan (0 = none)
+   * @returns void
+   */
+  sendSignupEmails(userUID: number, orgUID: number, sectorPlanUID: number): void {
+    (async () => {
+      try {
+        const seller = await this._fetchSellerConfig();
+        const signupCfg = seller?.signup as Record<string, string> | undefined;
+        if (!signupCfg) return;
+
+        /* Read user + org from DB — guaranteed to have the committed values. */
+        const [user, org] = await Promise.all([
+          erpKnexRead("Users.UserTbl")
+            .where({ UserUID: userUID, IsDeleted: 0 })
+            .first("FirstName", "LastName", "EmailAddress", "MobileNumber", "CountryCode"),
+          erpKnexRead("Organisation.OrganisationTbl")
+            .where({ OrgUID: orgUID, IsDeleted: 0 })
+            .first("Name", "MobileNumber", "CountryCode"),
+        ]);
+
+        const adminName      = `${user?.FirstName ?? ""} ${user?.LastName ?? ""}`.trim() || "Admin";
+        const adminEmail     = String(user?.EmailAddress ?? "");
+        /* Google signup stores mobile on OrganisationTbl (set during onboarding), not UserTbl */
+        const rawMobile      = (String(user?.MobileNumber ?? "") || String(org?.MobileNumber ?? "")).replace(/\D/g, "");
+        const countryCode    = String(user?.CountryCode ?? org?.CountryCode ?? "+91");
+        const adminMobile    = rawMobile ? `${countryCode} ${rawMobile}` : "—";
+        const orgName        = String(org?.Name ?? "");
+
+        /* Plan details */
+        const plan         = sectorPlanUID > 0 ? await this.getSectorPlan(sectorPlanUID) : null;
+        const planName     = plan?.PlanName     ?? "Free Trial";
+        const billingCycle = plan?.BillingCycle ?? "Free";
+        const price        = plan?.TotalAmount   ?? "0";
+        const registeredAt = new Date().toLocaleString("en-GB", { day: "2-digit", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: true, timeZone: "UTC" });
+
+        const replacePlaceholders = (html: string) =>
+          html
+            .replace(/\{\{ORG_NAME\}\}/g,       orgName)
+            .replace(/\{\{ADMIN_NAME\}\}/g,      adminName)
+            .replace(/\{\{ADMIN_EMAIL\}\}/g,     adminEmail)
+            .replace(/\{\{ADMIN_MOBILE\}\}/g,    adminMobile)
+            .replace(/\{\{PLAN_NAME\}\}/g,       planName)
+            .replace(/\{\{BILLING_CYCLE\}\}/g,   billingCycle)
+            .replace(/\{\{PLAN_PRICE\}\}/g,      price)
+            .replace(/\{\{REGISTERED_AT\}\}/g,   registeredAt)
+            .replace(/\{\{LOGIN_URL\}\}/g,       signupCfg.login_url ?? "")
+            .replace(/\{\{SUPPORT_EMAIL\}\}/g,   signupCfg.support_email ?? "");
+
+        const fetchTemplate = async (url: string): Promise<string | null> => {
+          try {
+            const res = await fetch(url, { signal: AbortSignal.timeout(8000) });
+            return res.ok ? res.text() : null;
+          } catch {
+            return null;
+          }
+        };
+
+        /* Admin notification email */
+        if (signupCfg.admin_notify_email && signupCfg.admin_notify_template) {
+          const html = await fetchTemplate(signupCfg.admin_notify_template);
+          if (html) {
+            await this.mail.send(
+              signupCfg.admin_notify_email,
+              this.mail.fromName,
+              `New Signup — ${orgName}`,
+              replacePlaceholders(html)
+            ).catch((err: Error) => {
+              this.logger.error(`Signup admin notify email failed: ${err.message}`);
+              TelegramNotifier.error("SignupService::_sendSignupEmails — admin notify failed", err, { OrgUID: orgUID });
+            });
+          }
+        }
+
+        /* User welcome email */
+        if (adminEmail && signupCfg.welcome_template) {
+          const html = await fetchTemplate(signupCfg.welcome_template);
+          if (html) {
+            await this.mail.send(
+              adminEmail,
+              adminName,
+              `Welcome to ${this.mail.fromName}!`,
+              replacePlaceholders(html)
+            ).catch((err: Error) => {
+              this.logger.error(`Signup welcome email failed: ${err.message}`);
+              TelegramNotifier.error("SignupService::_sendSignupEmails — welcome email failed", err, { UserUID: userUID });
+            });
+          }
+        }
+      } catch (err) {
+        this.logger.error(`_sendSignupEmails threw: ${(err as Error).message}`);
+        TelegramNotifier.error("SignupService::_sendSignupEmails — unexpected error", err, { UserUID: userUID, OrgUID: orgUID });
+      }
+    })();
   }
 
   private async runSignupSeed(orgUID: number, userUID: number, shortCode: string): Promise<void> {

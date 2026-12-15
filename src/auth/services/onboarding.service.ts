@@ -107,6 +107,7 @@ export class OnboardingService {
     // Update the live session so the onboarding gate no longer applies
     const ttl = await this.redis.ttl(session.key);
     session.data.Org.IsOnboardingComplete = 1;
+    session.data.Org.PendingSignupEmail = 1;
     session.data.Org.OrgName = orgName;
     session.data.Org.OrgMobile = mobile;
     session.data.Org.StateCode = stateCode;

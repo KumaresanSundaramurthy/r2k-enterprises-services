@@ -9,6 +9,7 @@ import { ErpJwtClaims, ErpSessionContext, ErpSessionPayload } from "../interface
 import { RazorpaySubscriptionService } from "./razorpay-subscription.service";
 import { SubscriptionBillingService } from "./subscription-billing.service";
 import { SessionService } from "./session.service";
+import { SignupService } from "./signup.service";
 import { billingFy, calcPlanEndDate } from "../../core/utils/billing-fy";
 
 type Row = Record<string, unknown>;
@@ -35,7 +36,8 @@ export class SubscriptionCheckoutService {
     private readonly razorpay: RazorpaySubscriptionService,
     private readonly billingOps: SubscriptionBillingService,
     private readonly session: SessionService,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly signupService: SignupService
   ) {}
 
   /** Signup flow: create or update the pending SubscriptionOrdersTbl row before the payment page renders. */
@@ -100,6 +102,8 @@ export class SubscriptionCheckoutService {
     const sessionData = sessionKey ? await this.redis.get<ErpSessionPayload>(sessionKey) : null;
     const subStatus = sessionData?.Subscription?.Status ?? "";
     const isOnboardingDone = toInt(sessionData?.Org?.IsOnboardingComplete ?? 1);
+    /* Capture before refreshSession() overwrites the Redis session and clears this flag */
+    const pendingSignupEmail = toInt(sessionData?.Org?.PendingSignupEmail ?? 0) === 1;
 
     /* subEnd JWT claim is the definitive expiry signal — it was set when the JWT was clamped.
        If subEnd > 0 and now >= subEnd, the subscription was expired when this JWT was issued,
@@ -225,6 +229,11 @@ export class SubscriptionCheckoutService {
         /* Reset to full session TTL — user was on a 2 h expired-sub window; payment succeeded so restore normal 12 h session. */
         await this.redis.set(sessionKey, patched, Number(process.env.LOGIN_EXPIRE_SECS) || 43200);
       }
+    }
+
+    /* Google signup paid plan: send welcome + admin emails after payment is confirmed */
+    if (flow === "signup" && pendingSignupEmail) {
+      this.signupService.sendSignupEmails(userUID, orgUID, sectorPlanUID);
     }
 
     const redirect =
