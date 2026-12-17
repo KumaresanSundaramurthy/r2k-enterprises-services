@@ -218,12 +218,14 @@ export class SessionService {
             return [] as DbRow[];
           })
         ),
-        this.cached(this.redis.globalKey("global-modules"), 0, () =>
-          this.sessionData.getModules().catch((err: Error) => {
+        (async () => {
+          const modules = await this.sessionData.getModules().catch((err: Error) => {
             this.logger.error(`getModules DB query failed: ${err.message}`);
             return [] as DbRow[];
-          })
-        ),
+          });
+          await this.redis.set(this.redis.globalKey("global-modules"), modules, 0);
+          return modules;
+        })(),
         this.sessionData.getOrgGeneralSettings(orgUID),
         this.sessionData.getProductSettings(orgUID).catch(() => null),
         this.loadTransactionSettings(orgUID),
@@ -349,21 +351,20 @@ export class SessionService {
   }
 
   private async loadAttachmentConfig(): Promise<Record<string, unknown>> {
-    return this.cached(this.redis.globalKey("global-attach-cfg"), 0, async () => {
-      const rows = await this.sessionData.getAttachmentSlotConfig().catch(() => []);
-      const config: Record<string, unknown> = {};
-      for (const row of rows) {
-        config[String(row.SlotKey)] = {
-          IsEnabled: toInt(row.IsEnabled) !== 0,
-          MaxFiles: toInt(row.MaxFiles),
-          MaxFileSizeMB: Number(row.MaxFileSizeMB) || 0,
-          MaxTotalSizeMB: Number(row.MaxTotalSizeMB) || 0,
-          AllowMultiple: toInt(row.AllowMultiple) !== 0,
-          AcceptedTypes: row.AcceptedTypes,
-        };
-      }
-      return config;
-    });
+    const rows = await this.sessionData.getAttachmentSlotConfig().catch(() => []);
+    const config: Record<string, unknown> = {};
+    for (const row of rows) {
+      config[String(row.SlotKey)] = {
+        IsEnabled: toInt(row.IsEnabled) !== 0,
+        MaxFiles: toInt(row.MaxFiles),
+        MaxFileSizeMB: Number(row.MaxFileSizeMB) || 0,
+        MaxTotalSizeMB: Number(row.MaxTotalSizeMB) || 0,
+        AllowMultiple: toInt(row.AllowMultiple) !== 0,
+        AcceptedTypes: row.AcceptedTypes,
+      };
+    }
+    await this.redis.set(this.redis.globalKey("global-attach-cfg"), config, 0);
+    return config;
   }
 
   private async loadSignatures(userUID: number, orgUID: number): Promise<Record<string, unknown>[]> {

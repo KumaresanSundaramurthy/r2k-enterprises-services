@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import type { Knex } from "knex";
 import { erpKnexRead, erpKnexWrite } from "../../config/erp-knex";
 
 @Injectable()
@@ -52,8 +53,8 @@ export class OrganisationRepository {
     return row ?? null;
   }
 
-  async update(orgUID: number, data: Record<string, unknown>): Promise<void> {
-    await erpKnexWrite("Organisation.OrganisationTbl").where({ OrgUID: orgUID }).update(data);
+  async update(orgUID: number, data: Record<string, unknown>, trx?: Knex.Transaction): Promise<void> {
+    await (trx ?? erpKnexWrite)("Organisation.OrganisationTbl").where({ OrgUID: orgUID }).update(data);
   }
 
   async setEmailVerifyToken(orgUID: number, token: string, expiry: string): Promise<number> {
@@ -84,8 +85,8 @@ export class OrganisationRepository {
     await erpKnexWrite("Organisation.OrgAddressTbl").insert({ AddressType: "Billing", IsActive: 1, IsDeleted: 0, ...data });
   }
 
-  async updateHeadOfficeBranch(orgUID: number, data: Record<string, unknown>): Promise<void> {
-    await erpKnexWrite("Organisation.BranchesTbl").where({ OrgUID: orgUID, IsHeadOffice: 1 }).update(data);
+  async updateHeadOfficeBranch(orgUID: number, data: Record<string, unknown>, trx?: Knex.Transaction): Promise<void> {
+    await (trx ?? erpKnexWrite)("Organisation.BranchesTbl").where({ OrgUID: orgUID, IsHeadOffice: 1 }).update(data);
   }
 
   async getIndianStates(): Promise<{ name: string; iso2: string }[]> {
