@@ -205,11 +205,13 @@ export class CustomersController {
   async sendCommunication(@Body() dto: CommunicationDto, @UploadedFiles() files: AttachFileFields) {
     return ciSuccess(
       await this.communication.send(dto.orgId, dto.userId, "Customer", {
-        commType: postString(dto, "CommType") ?? "",
-        message: postString(dto, "Message") ?? "",
-        subject: postString(dto, "Subject") ?? "",
-        uids: postIntList(dto, "UIDs"),
-        files: [...(files?.["Attachments[]"] ?? []), ...(files?.Attachments ?? [])],
+        commType:   postString(dto, "CommType")   ?? "",
+        message:    postString(dto, "Message")    ?? "",
+        subject:    postString(dto, "Subject")    ?? "",
+        uids:       postIntList(dto, "UIDs"),
+        files:      [...(files?.["Attachments[]"] ?? []), ...(files?.Attachments ?? [])],
+        bodyStyle:  postString(dto, "BodyStyle")  ?? "Plain",
+        themeColor: postString(dto, "ThemeColor") ?? "navy",
       })
     );
   }

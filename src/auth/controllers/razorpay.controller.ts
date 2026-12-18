@@ -90,13 +90,29 @@ export class RazorpayController {
   @Get("invoiceInfo/:token")
   @ApiOperation({ summary: "Invoice stub + customer info for the public payment page (no auth required)" })
   async invoiceInfo(@Param("token") token: string): Promise<Record<string, unknown>> {
-    if (!token || token.trim().length !== 10) return { Error: true, Message: "Invalid payment link." };
+    const t = token?.trim() ?? "";
+    if (!t || t.length > 40 || !/^[0-9a-f-]+$/i.test(t)) return { Error: true, Message: "Invalid payment link." };
     try {
-      const data = await this.razorpayInvoice.getInvoiceInfoForPayPage(token.trim());
+      const data = await this.razorpayInvoice.getInvoiceInfoForPayPage(t);
       if (!data) return { Error: true, Message: "Invoice not found." };
       return { Error: false, Data: data };
     } catch (err: unknown) {
       this.logger.error(`invoiceInfo error: ${err instanceof Error ? err.message : String(err)}`);
+      return { Error: true, Message: "Something went wrong." };
+    }
+  }
+
+  @Get("receiptInfo/:token")
+  @ApiOperation({ summary: "Receipt data by ReceiptToken for the public receipt page (no auth required)" })
+  async receiptInfo(@Param("token") token: string): Promise<Record<string, unknown>> {
+    const t = token?.trim() ?? "";
+    if (!t || t.length > 40 || !/^[0-9a-f-]+$/i.test(t)) return { Error: true, Message: "Invalid receipt link." };
+    try {
+      const data = await this.razorpayInvoice.getReceiptByToken(t);
+      if (!data) return { Error: true, Message: "Receipt not found." };
+      return { Error: false, Data: data };
+    } catch (err: unknown) {
+      this.logger.error(`receiptInfo error: ${err instanceof Error ? err.message : String(err)}`);
       return { Error: true, Message: "Something went wrong." };
     }
   }

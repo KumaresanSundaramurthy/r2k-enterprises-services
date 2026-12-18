@@ -110,6 +110,8 @@ export class MessageTemplateFormDto extends OrgUserContextDto {
   @ApiProperty({ enum: ["Email", "WhatsApp", "SMS"] }) @Allow() Channel?: string;
   @ApiPropertyOptional() @Allow() Subject?: string;
   @ApiProperty({ description: "Text with {{TOKENS}}" }) @Allow() Body?: string;
+  @ApiPropertyOptional({ enum: ["Plain", "Themed"], default: "Plain" }) @Allow() BodyStyle?: string;
+  @ApiPropertyOptional({ description: "Theme key: navy | green | purple | crimson | slate", default: "navy" }) @Allow() ThemeColor?: string;
 }
 
 // ── Thermal print ───────────────────────────────────────────────────────────

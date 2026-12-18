@@ -52,6 +52,8 @@ import { ReportsModule } from "./modules/reports/reports.module";
 import { TodosModule } from "./modules/todos/todos.module";
 import { BillingModule } from "./modules/billing/billing.module";
 import { SignupModule } from "./modules/signup/signup.module";
+import { NotificationsModule } from "./modules/notifications/notifications.module";
+import { RemindersModule } from "./modules/reminders/reminders.module";
 
 @Module({
   imports: [
@@ -101,6 +103,8 @@ import { SignupModule } from "./modules/signup/signup.module";
     TodosModule,
     BillingModule,
     SignupModule,
+    NotificationsModule,
+    RemindersModule,
     AuthModule,
     ShopAuthModule,
     ProductsModule,

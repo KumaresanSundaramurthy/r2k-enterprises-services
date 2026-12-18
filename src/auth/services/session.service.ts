@@ -277,6 +277,7 @@ export class SessionService {
         OrgCISO2: user.UserOrgCISO2,
         OrgLogo: user.UserOrgLogo,
         OrgName: user.UserOrgBrandName || user.UserOrgName || "",
+        OrgEmail: user.OrgEmail ?? "",
         OrgMobile: user.UserOrgMobile ?? "",
         OrgShortCode: user.OrgShortCode ?? "",
         OrgToken: orgToken,

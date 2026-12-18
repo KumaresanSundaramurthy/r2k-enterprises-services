@@ -74,7 +74,9 @@ export class PrintConfigService {
     if (!moduleUID) throw new CiValidationError("Please select a transaction type.");
     if (!body) throw new CiValidationError("Template body is required.");
 
-    const data = { ModuleUID: moduleUID, Channel: channel, Subject: text(form, "Subject") || null, Body: body, IsActive: 1, IsDeleted: 0, UpdatedBy: ctx.userUID };
+    const bodyStyle  = ["Plain", "Themed"].includes(String(postValue(form, "BodyStyle") ?? "")) ? String(postValue(form, "BodyStyle")) : "Plain";
+    const themeColor = String(postValue(form, "ThemeColor") ?? "navy") || "navy";
+    const data = { ModuleUID: moduleUID, Channel: channel, Subject: text(form, "Subject") || null, Body: body, BodyStyle: bodyStyle, ThemeColor: themeColor, IsActive: 1, IsDeleted: 0, UpdatedBy: ctx.userUID };
     let message: string;
     if (templateUID > 0) {
       await this.repo.update(MESSAGE_TEMPLATES, { TemplateUID: templateUID, IsDeleted: 0 }, ctx.orgUID, data);

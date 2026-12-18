@@ -9,6 +9,7 @@ import { SecurityRepository } from "../repositories/security.repository";
 import { passwordChangedEmail, passwordResetEmail } from "../emails/auth-emails";
 import { appUrl } from "../utils/app-url";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
+import { NotificationService } from "../../libraries/notification/notification.service";
 import { AuthTokenService } from "./auth-token.service";
 import { SessionService } from "./session.service";
 
@@ -31,7 +32,8 @@ export class PasswordService {
     private readonly sessions: SessionService,
     private readonly tokens: AuthTokenService,
     private readonly redis: RedisService,
-    private readonly mail: MailService
+    private readonly mail: MailService,
+    private readonly notificationService: NotificationService
   ) {}
 
   // Login::forcedPasswordChange — the 180-day expiry flow, authorised by the changeToken from login.
@@ -123,12 +125,18 @@ export class PasswordService {
   // Login::resetPassword (in-app change). The user comes from the session, never from the request body.
   async change(session: ErpSessionContext, oldPassword: string, newPassword: string, confirmPassword: string) {
     const userUID = toInt(session.data.User.UserUID);
+    const orgUID  = toInt(session.data.Org.OrgUID);
     const stored = await this.userRepository.findPasswordHash(userUID);
     if (!(await verifyPassword(oldPassword, stored))) {
       throw new BadRequestException("Old password does not match. Please try again.");
     }
     this.assertNewPassword(newPassword, confirmPassword, MIN_PASSWORD_LENGTH);
     await this.replacePassword(userUID, newPassword);
+
+    // Fire-and-forget security notification for the user
+    this.notificationService
+      .notify(orgUID, userUID, "Password changed", "Your account password was changed successfully. If this wasn't you, contact your administrator.", "password", null, userUID)
+      .catch((err) => this.logger.error(`Password-change notification for user ${userUID} failed: ${(err as Error).message}`));
 
     // The user must sign in again with the new password
     await this.sessions.revokeActiveSession(userUID);

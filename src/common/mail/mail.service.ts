@@ -24,7 +24,13 @@ export class MailService {
     });
   }
 
-  async send(toEmail: string, toName: string, subject: string, htmlContent: string): Promise<void> {
+  async send(
+    toEmail: string,
+    toName: string,
+    subject: string,
+    htmlContent: string,
+    options?: { replyTo?: string; cc?: string; bcc?: string }
+  ): Promise<void> {
     if (!process.env.MAIL_USERNAME || !process.env.MAIL_PASSWORD) {
       throw new Error("MAIL_USERNAME / MAIL_PASSWORD are not set");
     }
@@ -34,6 +40,9 @@ export class MailService {
       to: `"${toName}" <${toEmail}>`,
       subject,
       html: htmlContent,
+      ...(options?.replyTo ? { replyTo: options.replyTo } : {}),
+      ...(options?.cc  ? { cc:  options.cc  } : {}),
+      ...(options?.bcc ? { bcc: options.bcc } : {}),
     });
   }
 }

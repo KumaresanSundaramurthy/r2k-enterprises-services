@@ -4,6 +4,7 @@ import { Request } from "express";
 import { AuthTokenService } from "./auth/services/auth-token.service";
 import { RedisService } from "./common/redis/redis.service";
 import { ErpSessionPayload } from "./auth/interfaces/erp-session.interface";
+import { NotificationService } from "./libraries/notification/notification.service";
 
 @ApiExcludeController()
 @Controller()
@@ -23,20 +24,21 @@ export class AppController {
   }
 }
 
-/* CI3's Ping::check — internet_monitor.js times this call to detect offline / slow connections.
- * Also returns perms_dirty_at so the JS can show a "permissions updated, refresh now" banner
- * when the admin has changed this user's role permissions while they are on the same page. */
-@ApiTags("Ping")
-@Controller("api/ping")
+/* Heartbeat — internet_monitor.js times this call to detect offline / slow connections.
+ * Also returns perms_dirty_at and notif_count so the JS can update the UI without extra calls. */
+@ApiTags("Heartbeat")
+@Controller("api/heartbeat")
 export class PingController {
   constructor(
     private readonly tokens: AuthTokenService,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly notifications: NotificationService
   ) {}
 
-  @Get("check")
+  @Get()
   @Header("Cache-Control", "no-store")
-  @ApiOperation({ summary: "Connection check: { status, timestamp, perms_dirty_at } (Unix seconds)" })
+  @Header("Content-Type", "application/json")
+  @ApiOperation({ summary: "Heartbeat: { status, timestamp, perms_dirty_at, notif_count }" })
   async check(@Req() req: Request) {
     const base = { status: "ok", timestamp: Math.floor(Date.now() / 1000), perms_dirty_at: 0 };
 
@@ -63,6 +65,13 @@ export class PingController {
 
     const dirtyKey = this.redis.orgKey(`role-perms-dirty-${roleUID}`, orgToken);
     const dirtyTs  = await this.redis.get<number>(dirtyKey);
-    return { ...base, perms_dirty_at: dirtyTs ?? 0 };
+
+    const orgUID  = Number(session.Org.OrgUID ?? 0);
+    const userUID = Number(session.User.UserUID ?? 0);
+    const notifCount = (orgUID && userUID)
+      ? await this.notifications.getUnreadCount(orgUID, userUID).catch(() => 0)
+      : 0;
+
+    return { ...base, perms_dirty_at: dirtyTs ?? 0, notif_count: notifCount };
   }
 }

@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { Knex } from "knex";
 import { toInt } from "../../common/utils/php-compat";
 import { BaseRepository } from "../../core/base/base.repository";
 import { DatabaseService } from "../../core/database/database.service";
@@ -132,17 +133,17 @@ export class OrganisationRepository extends BaseRepository {
     return Number((row as Row | undefined)?.cnt ?? 0) > 0;
   }
 
-  async updateOrganisation(orgUID: number, data: Row): Promise<void> {
-    await this.db.write("Organisation.OrganisationTbl").where({ OrgUID: orgUID }).update(data);
+  async updateOrganisation(orgUID: number, data: Row, trx?: Knex.Transaction): Promise<void> {
+    await this.writer(trx)("Organisation.OrganisationTbl").where({ OrgUID: orgUID }).update(data);
   }
 
-  async insertAddress(data: Row): Promise<number> {
-    const [id] = await this.db.write("Organisation.OrgAddressTbl").insert(data);
+  async insertAddress(data: Row, trx?: Knex.Transaction): Promise<number> {
+    const [id] = await this.writer(trx)("Organisation.OrgAddressTbl").insert(data);
     return Number(id);
   }
 
   // Address rows are always matched within the organisation
-  async updateAddress(orgUID: number, addressUID: number, data: Row): Promise<number> {
-    return this.db.write("Organisation.OrgAddressTbl").where({ OrgAddressUID: addressUID, OrgUID: orgUID }).update(data);
+  async updateAddress(orgUID: number, addressUID: number, data: Row, trx?: Knex.Transaction): Promise<number> {
+    return this.writer(trx)("Organisation.OrgAddressTbl").where({ OrgAddressUID: addressUID, OrgUID: orgUID }).update(data);
   }
 }

@@ -41,20 +41,23 @@ export class RazorpayInvoiceService {
   }
 
   /**
-   * Combined stub + customer info for the public payment page — single query for Pay.php.
-   * @param token - 10-char TransToken
-   * @returns flat row: stub fields + PartyUID, PartyName, MobileNumber, EmailAddress
+   * Combined stub + customer info + org info for the public payment page — single query.
+   * @param token - TransToken (UUID or 10-char)
+   * @returns flat row: stub + PartyName/Mobile/Email + OrgName/OrgBrandName/OrgLogo
    */
   async getInvoiceInfoForPayPage(token: string): Promise<Row | null> {
     const row = await erpKnexRead("Transaction.TransactionsTbl as T")
       .leftJoin("Customers.CustomerTbl as C", erpKnexRead.raw("C.CustomerUID = T.PartyUID AND T.PartyType = 'C'"))
+      .leftJoin("Organisation.OrganisationTbl as Org", "Org.OrgUID", "T.OrgUID")
       .select(
         "T.TransUID", "T.OrgUID", "T.ModuleUID", "T.DocStatus", "T.TransType",
         "T.UniqueNumber", "T.NetAmount", "T.PaidAmount", "T.BalanceAmount",
         "T.PartyType", "T.PartyUID",
         erpKnexRead.raw("COALESCE(C.Name, '') AS PartyName"),
         erpKnexRead.raw("COALESCE(C.MobileNumber, '') AS MobileNumber"),
-        erpKnexRead.raw("COALESCE(C.EmailAddress, '') AS EmailAddress")
+        erpKnexRead.raw("COALESCE(C.EmailAddress, '') AS EmailAddress"),
+        erpKnexRead.raw("COALESCE(Org.BrandName, Org.Name, '') AS OrgName"),
+        erpKnexRead.raw("COALESCE(Org.Logo, '') AS OrgLogo")
       )
       .where({ "T.TransToken": token, "T.IsDeleted": 0, "T.IsActive": 1 })
       .first();
@@ -75,6 +78,30 @@ export class RazorpayInvoiceService {
         erpKnexRead.raw("COALESCE(C.EmailAddress, '') AS EmailAddress")
       )
       .where({ "T.TransUID": transUID, "T.IsDeleted": 0 })
+      .first();
+    return row ?? null;
+  }
+
+  /**
+   * Fetches receipt data by ReceiptToken for the public receipt page.
+   * @param receiptToken - UUID stored in PaymentsTbl.ReceiptToken
+   * @returns flat row: payment + invoice + org details, or null if not found
+   */
+  async getReceiptByToken(receiptToken: string): Promise<Row | null> {
+    const row = await erpKnexRead("Transaction.PaymentsTbl as P")
+      .leftJoin("Transaction.TransactionsTbl as T", "T.TransUID", "P.TransUID")
+      .leftJoin("Organisation.OrganisationTbl as Org", "Org.OrgUID", "P.OrgUID")
+      .leftJoin("Customers.CustomerTbl as C", erpKnexRead.raw("C.CustomerUID = P.PartyUID AND P.PartyType = 'C'"))
+      .select(
+        "P.PaymentUID", "P.Amount", "P.ReferenceNo", "P.Notes", "P.CreatedOn",
+        "T.UniqueNumber", "T.NetAmount", "T.TransToken",
+        erpKnexRead.raw("COALESCE(C.Name, '') AS PartyName"),
+        erpKnexRead.raw("COALESCE(Org.BrandName, Org.Name, '') AS OrgName"),
+        erpKnexRead.raw("COALESCE(Org.Logo, '') AS OrgLogo"),
+        erpKnexRead.raw("COALESCE(Org.EmailAddress, '') AS OrgEmail"),
+        erpKnexRead.raw("COALESCE(Org.MobileNumber, '') AS OrgMobile")
+      )
+      .where({ "P.ReceiptToken": receiptToken, "P.IsDeleted": 0 })
       .first();
     return row ?? null;
   }
@@ -161,11 +188,11 @@ export class RazorpayInvoiceService {
 
   /**
    * Creates a Razorpay order for the pending balance on an invoice.
-   * @param token - 10-char TransToken from the invoice share link
+   * @param token - TransToken (UUID or 10-char) from the invoice share link
    * @returns order details for the Razorpay checkout modal
    */
   async createInvoiceOrder(token: string): Promise<Row> {
-    if (token.length !== 10) throw new Error("Invalid invoice link.");
+    if (!token || token.length > 40) throw new Error("Invalid invoice link.");
 
     const keyId = process.env.RAZORPAY_KEY_ID;
     if (!keyId || !process.env.RAZORPAY_KEY_SECRET) {
@@ -221,7 +248,7 @@ export class RazorpayInvoiceService {
 
   /**
    * Verifies the Razorpay HMAC-SHA256 signature and records the invoice payment in ERP.
-   * @param token - 10-char TransToken
+   * @param token - TransToken (UUID or 10-char)
    * @param rpOrderId - razorpay_order_id from the callback
    * @param rpPaymentId - razorpay_payment_id from the callback
    * @param rpSignature - razorpay_signature from the callback
@@ -233,7 +260,7 @@ export class RazorpayInvoiceService {
     rpPaymentId: string,
     rpSignature: string
   ): Promise<{ Error: boolean; Message: string; receiptToken?: string }> {
-    if (token.length !== 10) throw new Error("Invalid invoice link.");
+    if (!token || token.length > 40) throw new Error("Invalid invoice link.");
     if (!rpOrderId || !rpPaymentId || !rpSignature) throw new Error("Incomplete payment data. Please try again.");
 
     const keySecret = process.env.RAZORPAY_KEY_SECRET ?? "";
@@ -248,6 +275,7 @@ export class RazorpayInvoiceService {
 
     const pendingAmt = Math.max(0, Math.round(Number(stub.BalanceAmount ?? 0) * 100) / 100);
     const orgUID = Number(stub.OrgUID);
+    const transUID = Number(stub.TransUID);
 
     const existing = await this.getPaymentByRazorpayRef(rpPaymentId, orgUID);
     if (existing) {
@@ -258,7 +286,7 @@ export class RazorpayInvoiceService {
       return { Error: false, Message: "Invoice is already fully paid." };
     }
 
-    const custInfo = await this.getInvoicePartyInfo(Number(stub.TransUID));
+    const custInfo = await this.getInvoicePartyInfo(transUID);
     if (!custInfo) throw new Error("Customer information could not be resolved.");
 
     const payTypeUID = await this.getOnlinePaymentTypeUID(orgUID);
@@ -266,26 +294,54 @@ export class RazorpayInvoiceService {
 
     const receiptToken = randomUUID();
 
-    await erpKnexWrite("Transaction.PaymentsTbl").insert({
-      OrgUID: orgUID,
-      BranchUID: 1,
-      TransUID: Number(stub.TransUID),
-      ModuleUID: 110,
-      PartyType: "C",
-      PartyUID: Number(custInfo.PartyUID),
-      PaymentTypeUID: payTypeUID,
-      Amount: pendingAmt,
-      BankAccountUID: null,
-      ReferenceNo: rpPaymentId,
-      Notes: "Online payment via Razorpay",
-      IsFullyPaid: 1,
-      ExcessAmount: 0,
-      AppliedToTransUID: null,
-      ReceiptToken: receiptToken,
-      IsActive: 1,
-      IsDeleted: 0,
-      CreatedBy: null,
-      UpdatedBy: null,
+    await erpKnexWrite.transaction(async (trx) => {
+      const [paymentUID] = await trx("Transaction.PaymentsTbl").insert({
+        OrgUID: orgUID,
+        BranchUID: 1,
+        TransUID: transUID,
+        ModuleUID: 110,
+        PartyType: "C",
+        PartyUID: Number(custInfo.PartyUID),
+        PaymentTypeUID: payTypeUID,
+        Amount: pendingAmt,
+        BankAccountUID: null,
+        ReferenceNo: rpPaymentId,
+        Notes: "Online payment via Razorpay",
+        IsFullyPaid: 1,
+        ExcessAmount: 0,
+        AppliedToTransUID: null,
+        ReceiptToken: receiptToken,
+        IsActive: 1,
+        IsDeleted: 0,
+        CreatedBy: 0,
+        UpdatedBy: 0,
+      });
+
+      await trx.raw(
+        `UPDATE Transaction.TransactionsTbl T
+         JOIN (
+           SELECT COALESCE(SUM(Amount), 0) AS TotalPaid
+           FROM Transaction.PaymentsTbl
+           WHERE TransUID = ? AND IsDeleted = 0 AND IsCancelled = 0
+         ) P ON 1=1
+         SET T.PaidAmount    = P.TotalPaid,
+             T.BalanceAmount = T.NetAmount - P.TotalPaid,
+             T.DocStatus     = CASE WHEN T.NetAmount <= P.TotalPaid THEN 'Paid' ELSE T.DocStatus END
+         WHERE T.TransUID = ?`,
+        [transUID, transUID]
+      );
+
+      await trx("Transaction.OnlinePaymentLogTbl").insert({
+        PaymentUID: paymentUID,
+        TransUID: transUID,
+        OrgUID: orgUID,
+        Gateway: "Razorpay",
+        GatewayOrderId: rpOrderId,
+        GatewayPaymentId: rpPaymentId,
+        GatewaySignature: rpSignature,
+        Amount: pendingAmt,
+        Currency: "INR",
+      });
     });
 
     const amtStr = pendingAmt % 1 === 0 ? String(pendingAmt) : pendingAmt.toFixed(2);
@@ -347,32 +403,63 @@ export class RazorpayInvoiceService {
     const pendingAmt = Math.max(0, Math.round(Number(stub.BalanceAmount ?? 0) * 100) / 100);
     if (pendingAmt < 0.01) return;
 
-    const custInfo = await this.getInvoicePartyInfo(Number(stub.TransUID));
-    if (!custInfo) throw new Error(`Customer not found. TransUID=${stub.TransUID}`);
+    const orgUID = Number(stub.OrgUID);
+    const transUID = Number(stub.TransUID);
 
-    const payTypeUID = await this.getOnlinePaymentTypeUID(Number(stub.OrgUID));
-    if (!payTypeUID) throw new Error(`No online payment type configured. OrgUID=${stub.OrgUID}`);
+    const custInfo = await this.getInvoicePartyInfo(transUID);
+    if (!custInfo) throw new Error(`Customer not found. TransUID=${transUID}`);
 
-    await erpKnexWrite("Transaction.PaymentsTbl").insert({
-      OrgUID: Number(stub.OrgUID),
-      BranchUID: 1,
-      TransUID: Number(stub.TransUID),
-      ModuleUID: 110,
-      PartyType: "C",
-      PartyUID: Number(custInfo.PartyUID),
-      PaymentTypeUID: payTypeUID,
-      Amount: pendingAmt,
-      BankAccountUID: null,
-      ReferenceNo: paymentId,
-      Notes: "Online payment via Razorpay (webhook recovery)",
-      IsFullyPaid: 1,
-      ExcessAmount: 0,
-      AppliedToTransUID: null,
-      ReceiptToken: randomUUID(),
-      IsActive: 1,
-      IsDeleted: 0,
-      CreatedBy: null,
-      UpdatedBy: null,
+    const payTypeUID = await this.getOnlinePaymentTypeUID(orgUID);
+    if (!payTypeUID) throw new Error(`No online payment type configured. OrgUID=${orgUID}`);
+
+    await erpKnexWrite.transaction(async (trx) => {
+      const [paymentUID] = await trx("Transaction.PaymentsTbl").insert({
+        OrgUID: orgUID,
+        BranchUID: 1,
+        TransUID: transUID,
+        ModuleUID: 110,
+        PartyType: "C",
+        PartyUID: Number(custInfo.PartyUID),
+        PaymentTypeUID: payTypeUID,
+        Amount: pendingAmt,
+        BankAccountUID: null,
+        ReferenceNo: paymentId,
+        Notes: "Online payment via Razorpay (webhook recovery)",
+        IsFullyPaid: 1,
+        ExcessAmount: 0,
+        AppliedToTransUID: null,
+        ReceiptToken: randomUUID(),
+        IsActive: 1,
+        IsDeleted: 0,
+        CreatedBy: 0,
+        UpdatedBy: 0,
+      });
+
+      await trx.raw(
+        `UPDATE Transaction.TransactionsTbl T
+         JOIN (
+           SELECT COALESCE(SUM(Amount), 0) AS TotalPaid
+           FROM Transaction.PaymentsTbl
+           WHERE TransUID = ? AND IsDeleted = 0 AND IsCancelled = 0
+         ) P ON 1=1
+         SET T.PaidAmount    = P.TotalPaid,
+             T.BalanceAmount = T.NetAmount - P.TotalPaid,
+             T.DocStatus     = CASE WHEN T.NetAmount <= P.TotalPaid THEN 'Paid' ELSE T.DocStatus END
+         WHERE T.TransUID = ?`,
+        [transUID, transUID]
+      );
+
+      await trx("Transaction.OnlinePaymentLogTbl").insert({
+        PaymentUID: paymentUID,
+        TransUID: transUID,
+        OrgUID: orgUID,
+        Gateway: "Razorpay",
+        GatewayOrderId: null,
+        GatewayPaymentId: paymentId,
+        GatewaySignature: null,
+        Amount: pendingAmt,
+        Currency: "INR",
+      });
     });
   }
 

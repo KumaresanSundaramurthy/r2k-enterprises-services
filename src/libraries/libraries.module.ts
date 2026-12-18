@@ -1,6 +1,8 @@
 import { Global, Module } from "@nestjs/common";
 import { AccountLedgerRepository } from "./account-ledger/account-ledger.repository";
 import { AccountLedgerService } from "./account-ledger/account-ledger.service";
+import { NotificationRepository } from "./notification/notification.repository";
+import { NotificationService } from "./notification/notification.service";
 import { AuditLogService } from "./audit-log/audit-log.service";
 import { CacheHelperService } from "./cache-helper/cache-helper.service";
 import { CommunicationRepository } from "./communication/communication.repository";
@@ -46,12 +48,13 @@ const services = [
   UserAccessService,
   StockLedgerService,
   PdfRendererService,
+  NotificationService,
 ];
 
 // Reusable services (CI3's application/libraries). Each one is injected wherever it is needed.
 @Global()
 @Module({
-  providers: [...services, CustomerBalanceRepository, VendorBalanceRepository, AccountLedgerRepository, CommunicationRepository, JournalRepository],
+  providers: [...services, CustomerBalanceRepository, VendorBalanceRepository, AccountLedgerRepository, CommunicationRepository, JournalRepository, NotificationRepository],
   exports: services,
 })
 export class LibrariesModule {}
