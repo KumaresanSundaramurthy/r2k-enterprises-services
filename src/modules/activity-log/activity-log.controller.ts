@@ -9,6 +9,7 @@ import { OrgUserBranchContextDto } from "../../core/dto/write-context.dto";
 import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess } from "../../core/response/ci-response";
 import { postInt } from "../../core/utils/form-values";
+import { CommunicationRepository } from "../../libraries/communication/communication.repository";
 import { ActivityLogService } from "./activity-log.service";
 
 class AuditFilterDto {
@@ -35,6 +36,30 @@ export class EntityHistoryDto extends OrgContextDto {
   @ApiProperty({ type: Number }) @Allow() EntityUID?: string | number;
 }
 
+class CommLogDto extends OrgContextDto {
+  @ApiProperty({ type: Number }) @Allow() ModuleUID?: string | number;
+  @ApiProperty({ type: Number }) @Allow() EntityUID?: string | number;
+}
+
+class CommLogFilterDto {
+  @ApiPropertyOptional() @Allow() DateFrom?: string;
+  @ApiPropertyOptional() @Allow() DateTo?: string;
+  @ApiPropertyOptional() @Allow() CommType?: string;
+  @ApiPropertyOptional() @Allow() SentType?: string;
+  @ApiPropertyOptional() @Allow() Status?: string;
+  @ApiPropertyOptional() @Allow() Search?: string;
+}
+
+class CommLogPageDto extends OrgContextDto {
+  @ApiPropertyOptional({ type: Number }) @Allow() PageNo?: string | number;
+  @ApiPropertyOptional({ type: Number }) @Allow() RowLimit?: string | number;
+
+  @ApiPropertyOptional({ type: String, description: "Filter as JSON: { DateFrom, DateTo, CommType, SentType, Status, Search }" })
+  @IsOptional()
+  @Transform(toJsonObject(CommLogFilterDto))
+  Filter?: CommLogFilterDto;
+}
+
 // Settings → Activity Logs page of CI3 (Activitylog controller), same method names as its JS calls.
 @ApiTags("Activity Logs")
 @ApiBearerAuth()
@@ -42,7 +67,10 @@ export class EntityHistoryDto extends OrgContextDto {
 @UseFilters(CiExceptionFilter)
 @Controller("api/activitylog")
 export class ActivityLogController {
-  constructor(private readonly activity: ActivityLogService) {}
+  constructor(
+    private readonly activity: ActivityLogService,
+    private readonly commRepo: CommunicationRepository,
+  ) {}
 
   @Get("getPageData")
   @ApiOperation({ summary: "Page data: Modules, OrgUsers and the user's saved date range (SavedDateRange/Label/From/To, InitFilter)" })
@@ -68,5 +96,22 @@ export class ActivityLogController {
   @ApiOperation({ summary: "Last 50 audit entries of one record (History)" })
   async getEntityHistory(@Query() dto: EntityHistoryDto) {
     return ciSuccess(await this.activity.getEntityHistory(dto.orgId, String(dto.EntityType ?? ""), postInt(dto, "EntityUID")));
+  }
+
+  @Get("getCommLog")
+  @ApiOperation({ summary: "Last 50 communication log entries for one entity" })
+  async getCommLog(@Query() dto: CommLogDto) {
+    return ciSuccess(await this.commRepo.getCommLog(dto.orgId, postInt(dto, "ModuleUID"), postInt(dto, "EntityUID")));
+  }
+
+  @Get("getCommLogPage")
+  @ApiOperation({ summary: "Paginated communication log for the whole org with filters" })
+  async getCommLogPage(@Query() dto: CommLogPageDto) {
+    return ciSuccess(await this.commRepo.getCommLogPage(
+      dto.orgId,
+      Math.max(1, Number(dto.PageNo) || 1),
+      Math.min(Number(dto.RowLimit) || 25, 100),
+      dto.Filter ?? {},
+    ));
   }
 }

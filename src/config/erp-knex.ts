@@ -13,6 +13,10 @@ function castAllToString(field: Field): string | null {
     for (const byte of bytes) value = (value << BigInt(8)) | BigInt(byte);
     return value.toString();
   }
+  // mysql2 interprets JSON columns as BINARY by default; decode as UTF-8 to suppress the warning
+  if (field.type === "JSON") {
+    return field.string("utf8");
+  }
   return field.string();
 }
 

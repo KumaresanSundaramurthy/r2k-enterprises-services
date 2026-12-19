@@ -3,7 +3,7 @@ import { BaseRepository } from "../../core/base/base.repository";
 import { DatabaseService } from "../../core/database/database.service";
 
 const RULES          = "Settings.ReminderRulesTbl";
-const LOG            = "Settings.ReminderLogTbl";
+const LOG            = "Security.CommunicationLogTbl";
 const TRANS          = "Transaction.TransactionsTbl";
 const DET            = "Transaction.TransDetailTbl";
 const CUSTOMERS      = "Customers.CustomerTbl";
@@ -203,7 +203,8 @@ export class RemindersRepository extends BaseRepository {
    */
   async alreadySent(ruleUID: number, transUID: number, today: string): Promise<boolean> {
     const row = await this.read(LOG)
-      .where({ ReminderRuleUID: ruleUID, TransUID: transUID, FiredDate: today, SentType: "Automatic" })
+      .where({ ReminderRuleUID: ruleUID, EntityUID: transUID, SentType: "Automatic" })
+      .whereRaw("DATE(SentOn) = ?", [today])
       .first();
     return !!row;
   }
@@ -220,9 +221,27 @@ export class RemindersRepository extends BaseRepository {
     SentByUserUID: number | null;
     ToEmail: string;
     MailSubject: string | null;
-    FiredDate: string;
   }): Promise<void> {
-    await this.writer()(LOG).insert(row);
+    await this.writer()(LOG).insert({
+      OrgUID:           row.OrgUID,
+      CommType:         "Email",
+      Provider:         "",
+      RecipientType:    "Customer",
+      RecipientUID:     0,
+      RecipientName:    "",
+      SentType:         row.SentType,
+      ReminderRuleUID:  row.ReminderRuleUID,
+      EntityUID:        row.TransUID,
+      EntityType:       "Invoice",
+      ModuleUID:        103,
+      RecipientContact: row.ToEmail,
+      Subject:          row.MailSubject ?? "",
+      Message:          "",
+      Status:           "Sent",
+      ProviderResponse: "null",
+      SentBy:           row.SentByUserUID ?? null,
+      SentOn:           new Date().toISOString().slice(0, 19).replace("T", " "),
+    });
   }
 
   /**
@@ -240,7 +259,10 @@ export class RemindersRepository extends BaseRepository {
    * @param before - YYYY-MM-DD; rows with FiredDate < before are deleted
    */
   async pruneLog(before: string): Promise<void> {
-    await this.writer()(LOG).where("FiredDate", "<", before).delete();
+    await this.writer()(LOG)
+      .whereIn("SentType", ["Automatic", "Manual"])
+      .where("SentOn", "<", before)
+      .delete();
   }
 
   /**

@@ -4,6 +4,15 @@ import { erpKnexRead, erpKnexWrite } from "../../config/erp-knex";
 import { getRazorpayClient } from "../../config/razorpay";
 import { SubscriptionBillingService } from "./subscription-billing.service";
 import { billingFy, calcPlanEndDate } from "../../core/utils/billing-fy";
+import { CustomerBalanceService } from "../../libraries/customer-balance/customer-balance.service";
+import { CustomerCacheService } from "../../modules/customers/customer-cache.service";
+import { OrgSettingsService } from "../../core/org/org-settings.service";
+import { AccountLedgerService } from "../../libraries/account-ledger/account-ledger.service";
+import { JournalService } from "../../libraries/journal/journal.service";
+import { AuditLogService } from "../../libraries/audit-log/audit-log.service";
+import { WriteContext } from "../../core/request/write-context";
+import { todayDate } from "../../common/utils/php-compat";
+import { DocumentPaymentsService } from "../../modules/transactions/document-payments.service";
 
 type Row = Record<string, unknown>;
 
@@ -11,7 +20,16 @@ type Row = Record<string, unknown>;
 export class RazorpayInvoiceService {
   private readonly logger = new Logger(RazorpayInvoiceService.name);
 
-  constructor(private readonly billingOps: SubscriptionBillingService) {}
+  constructor(
+    private readonly billingOps: SubscriptionBillingService,
+    private readonly customerBalance: CustomerBalanceService,
+    private readonly customerCache: CustomerCacheService,
+    private readonly orgSettings: OrgSettingsService,
+    private readonly ledgers: AccountLedgerService,
+    private readonly journal: JournalService,
+    private readonly audit: AuditLogService,
+    private readonly docPayments: DocumentPaymentsService
+  ) {}
 
   // ── Webhook signature verification ───────────────────────────────────────────
 
@@ -293,13 +311,20 @@ export class RazorpayInvoiceService {
     if (!payTypeUID) throw new Error("No online payment type is configured in Settings.");
 
     const receiptToken = randomUUID();
+    const paymentDate = todayDate();
+    const nowDate = new Date();
+    /* April (month index 3) starts the Indian financial year */
+    const transYear = nowDate.getMonth() >= 3 ? nowDate.getFullYear() : nowDate.getFullYear() - 1;
 
     await erpKnexWrite.transaction(async (trx) => {
+      const { prefixUID, paymentNumber, uniqueNumber } = await this.docPayments.nextNumber(trx, orgUID, 110, paymentDate);
+
       const [paymentUID] = await trx("Transaction.PaymentsTbl").insert({
         OrgUID: orgUID,
         BranchUID: 1,
         TransUID: transUID,
-        ModuleUID: 110,
+        ModuleUID: 103,
+        PaymentModuleUID: 110,
         PartyType: "C",
         PartyUID: Number(custInfo.PartyUID),
         PaymentTypeUID: payTypeUID,
@@ -307,6 +332,13 @@ export class RazorpayInvoiceService {
         BankAccountUID: null,
         ReferenceNo: rpPaymentId,
         Notes: "Online payment via Razorpay",
+        PaymentDate: paymentDate,
+        TransYear: transYear,
+        PrefixUID: prefixUID,
+        PaymentNumber: paymentNumber,
+        UniqueNumber: uniqueNumber,
+        PaymentSource: "Record",
+        PaymentDirection: "In",
         IsFullyPaid: 1,
         ExcessAmount: 0,
         AppliedToTransUID: null,
@@ -343,6 +375,21 @@ export class RazorpayInvoiceService {
         Currency: "INR",
       });
     });
+
+    const customerUID = Number(custInfo.PartyUID);
+    const invoiceNumber = String(stub.UniqueNumber ?? "");
+
+    await this._postPaymentAccounting(orgUID, transUID, customerUID, pendingAmt, rpPaymentId, invoiceNumber);
+
+    if (customerUID > 0) {
+      try {
+        await this.customerBalance.recalcAndSync(orgUID, customerUID, 0);
+        const org = await this.orgSettings.get(orgUID);
+        await this.customerCache.refresh(orgUID, org.OrgToken, customerUID);
+      } catch (err) {
+        this.logger.warn(`Customer cache refresh after online payment failed: ${(err as Error).message}`);
+      }
+    }
 
     const amtStr = pendingAmt % 1 === 0 ? String(pendingAmt) : pendingAmt.toFixed(2);
     return { Error: false, Message: `Payment of ₹${amtStr} recorded successfully.`, receiptToken };
@@ -388,6 +435,44 @@ export class RazorpayInvoiceService {
     );
   }
 
+  // ── Private accounting helpers ────────────────────────────────────────────────
+
+  /**
+   * Posts the customer ledger entry, payment journal, and audit log that the manual payment
+   * flow writes via DocumentEffectsService. Called after the DB transaction commits so a
+   * failure here never rolls back the payment that was already recorded.
+   * @param orgUID
+   * @param transUID - TransactionsTbl PK (used as paymentUID reference in the journal)
+   * @param customerUID
+   * @param amount - payment amount
+   * @param rpPaymentId - Razorpay payment ID, stored in audit details
+   * @param invoiceNumber - UniqueNumber for audit summary
+   */
+  private async _postPaymentAccounting(orgUID: number, transUID: number, customerUID: number, amount: number, rpPaymentId: string, invoiceNumber: string): Promise<void> {
+    const ctx: WriteContext = { orgUID, userUID: 0, branchUID: 1, ipAddress: "", userAgent: "Razorpay" };
+    const today = todayDate();
+    const now = new Date();
+    /* April (month index 3) starts the Indian financial year */
+    const financialYear = now.getMonth() >= 3 ? now.getFullYear() : now.getFullYear() - 1;
+
+    /* Customer ledger credit + double-entry journal — both inside one transaction; non-fatal if the customer has no ledger */
+    await this.journal.postAfterSave("Online invoice payment", async (trx) => {
+      await this.ledgers.applyBalanceEntry(trx, ctx, "Customer", customerUID, amount, "Credit", transUID);
+      await this.journal.postPayment(trx, { orgUID, direction: "received", paymentUID: transUID, date: today, financialYear, amount, partyUID: customerUID, entityType: "Customer", userUID: 0 });
+    });
+
+    await this.audit.log(ctx, {
+      action: "RECORD_INVOICE_PAYMENT",
+      entityType: "Invoice",
+      entityUID: transUID,
+      entityRef: invoiceNumber,
+      summary: `Online payment ₹${amount} received for invoice ${invoiceNumber || `#${transUID}`} via Razorpay`,
+      module: "Invoices",
+      category: "PAYMENT",
+      details: { amount, rpPaymentId },
+    });
+  }
+
   // ── Private webhook helpers ───────────────────────────────────────────────────
 
   /**
@@ -412,12 +497,19 @@ export class RazorpayInvoiceService {
     const payTypeUID = await this.getOnlinePaymentTypeUID(orgUID);
     if (!payTypeUID) throw new Error(`No online payment type configured. OrgUID=${orgUID}`);
 
+    const paymentDate = todayDate();
+    const nowDate = new Date();
+    const transYear = nowDate.getMonth() >= 3 ? nowDate.getFullYear() : nowDate.getFullYear() - 1;
+
     await erpKnexWrite.transaction(async (trx) => {
+      const { prefixUID, paymentNumber, uniqueNumber } = await this.docPayments.nextNumber(trx, orgUID, 110, paymentDate);
+
       const [paymentUID] = await trx("Transaction.PaymentsTbl").insert({
         OrgUID: orgUID,
         BranchUID: 1,
         TransUID: transUID,
-        ModuleUID: 110,
+        ModuleUID: 103,
+        PaymentModuleUID: 110,
         PartyType: "C",
         PartyUID: Number(custInfo.PartyUID),
         PaymentTypeUID: payTypeUID,
@@ -425,6 +517,13 @@ export class RazorpayInvoiceService {
         BankAccountUID: null,
         ReferenceNo: paymentId,
         Notes: "Online payment via Razorpay (webhook recovery)",
+        PaymentDate: paymentDate,
+        TransYear: transYear,
+        PrefixUID: prefixUID,
+        PaymentNumber: paymentNumber,
+        UniqueNumber: uniqueNumber,
+        PaymentSource: "Record",
+        PaymentDirection: "In",
         IsFullyPaid: 1,
         ExcessAmount: 0,
         AppliedToTransUID: null,
@@ -461,6 +560,21 @@ export class RazorpayInvoiceService {
         Currency: "INR",
       });
     });
+
+    const customerUID = Number(custInfo.PartyUID);
+    const invoiceNumber = String(stub.UniqueNumber ?? "");
+
+    await this._postPaymentAccounting(orgUID, transUID, customerUID, pendingAmt, paymentId, invoiceNumber);
+
+    if (customerUID > 0) {
+      try {
+        await this.customerBalance.recalcAndSync(orgUID, customerUID, 0);
+        const org = await this.orgSettings.get(orgUID);
+        await this.customerCache.refresh(orgUID, org.OrgToken, customerUID);
+      } catch (err) {
+        this.logger.warn(`Customer cache refresh after webhook payment failed: ${(err as Error).message}`);
+      }
+    }
   }
 
   /**
