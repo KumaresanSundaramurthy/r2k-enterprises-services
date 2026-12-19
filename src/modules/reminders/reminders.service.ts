@@ -158,7 +158,6 @@ export class RemindersService {
       SentByUserUID:   userUID,
       ToEmail:         dto.ToEmail,
       MailSubject:     dto.MailSubject || null,
-      FiredDate:       this.todayStr(),
     });
 
     this.logger.log(`Manual reminder sent: inv ${dto.TransUID} → ${dto.ToEmail} by user ${userUID}`);
@@ -238,7 +237,6 @@ export class RemindersService {
             SentByUserUID:   null,
             ToEmail:         inv.CustomerEmail,
             MailSubject:     subject,
-            FiredDate:       today,
           });
           this.logger.log(`Reminder sent: rule ${rule.ReminderRuleUID}, inv ${inv.UniqueNumber} → ${inv.CustomerEmail}`);
         } catch (err) {
