@@ -267,6 +267,7 @@ export class TransactionEngineService {
       AcNextSortOrder: allCharges.reduce((max, charge) => Math.max(max, Number(charge.SortOrder) || 0), 0) + 1,
       TaxList: taxes,
       QuotValidityDays: settings.quotValidityDays,
+      InvoiceDueDays: settings.invoiceDueDays,
     };
   }
 

@@ -42,6 +42,7 @@ export interface InvoiceMatch {
   TransUID: number;
   UniqueNumber: string;
   CreatedBy: number;
+  CustomerUID: number;
   CustomerName: string;
   CustomerEmail: string;
   DueDate: Date | null;
@@ -177,6 +178,7 @@ export class RemindersRepository extends BaseRepository {
         "T.TransUID",
         "T.UniqueNumber",
         "T.CreatedBy",
+        "T.PartyUID as CustomerUID",
         "T.BalanceAmount",
         "T.TransDate",
         "D.ValidityDate as DueDate",
@@ -214,21 +216,24 @@ export class RemindersRepository extends BaseRepository {
    * @param row - Full log data
    */
   async logSend(row: {
-    OrgUID: number;
+    OrgUID:          number;
     ReminderRuleUID: number;
-    TransUID: number;
-    SentType: "Manual" | "Automatic";
-    SentByUserUID: number | null;
-    ToEmail: string;
-    MailSubject: string | null;
+    TransUID:        number;
+    SentType:        "Manual" | "Automatic";
+    SentByUserUID:   number | null;
+    CustomerUID:     number;
+    CustomerName:    string;
+    ToEmail:         string;
+    MailSubject:     string | null;
+    MailBody:        string | null;
   }): Promise<void> {
     await this.writer()(LOG).insert({
       OrgUID:           row.OrgUID,
       CommType:         "Email",
-      Provider:         "",
+      Provider:         "brevo_api",
       RecipientType:    "Customer",
-      RecipientUID:     0,
-      RecipientName:    "",
+      RecipientUID:     row.CustomerUID,
+      RecipientName:    row.CustomerName,
       SentType:         row.SentType,
       ReminderRuleUID:  row.ReminderRuleUID,
       EntityUID:        row.TransUID,
@@ -236,10 +241,10 @@ export class RemindersRepository extends BaseRepository {
       ModuleUID:        103,
       RecipientContact: row.ToEmail,
       Subject:          row.MailSubject ?? "",
-      Message:          "",
+      Message:          row.MailBody   ?? "",
       Status:           "Sent",
-      ProviderResponse: "null",
-      SentBy:           row.SentByUserUID ?? null,
+      ProviderResponse: null,
+      SentBy:           row.SentByUserUID ?? 0,
       SentOn:           new Date().toISOString().slice(0, 19).replace("T", " "),
     });
   }

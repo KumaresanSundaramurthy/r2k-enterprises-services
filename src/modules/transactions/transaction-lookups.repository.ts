@@ -9,6 +9,7 @@ type Row = Record<string, unknown>;
 export interface TransactionSettings {
   showStats: boolean;
   quotValidityDays: number;
+  invoiceDueDays: number;
   printDateFormat: string;
   currency: string;
   enableStorage: boolean;
@@ -24,11 +25,12 @@ export class TransactionLookupsRepository extends BaseRepository {
   async settings(orgUID: number): Promise<TransactionSettings> {
     const [general, transaction] = await Promise.all([
       this.read("Settings.OrgSettingsTbl").select("ShowStats", "PrintDateFormat", "CurrenySymbol", "EnableStorage").where({ OrgUID: orgUID }).first(),
-      this.read("Settings.TransactionSettingsTbl").select("ShowTransactionStats", "QuotValidityDays").where({ OrgUID: orgUID }).first(),
+      this.read("Settings.TransactionSettingsTbl").select("ShowTransactionStats", "QuotValidityDays", "InvoiceDueDays").where({ OrgUID: orgUID }).first(),
     ]);
     return {
       showStats: Number(general?.ShowStats ?? 1) === 1 && Number(transaction?.ShowTransactionStats ?? 1) === 1,
       quotValidityDays: Number(transaction?.QuotValidityDays ?? 7) || 7,
+      invoiceDueDays: Number(transaction?.InvoiceDueDays ?? 7) || 7,
       printDateFormat: general?.PrintDateFormat || "d M Y",
       currency: general?.CurrenySymbol || "₹",
       enableStorage: Number(general?.EnableStorage ?? 0) === 1,

@@ -53,6 +53,7 @@ export class TransactionSettingsFormDto extends OrgUserContextDto {
   @ApiPropertyOptional() @Allow() ShowTransactionStats?: string | number;
   @ApiPropertyOptional({ enum: [0, 3, 5, 7, 10, 14, 21, 30] }) @Allow() DCDefaultReturnDays?: string | number;
   @ApiPropertyOptional({ description: "1–365 (default 7)" }) @Allow() QuotValidityDays?: string | number;
+  @ApiPropertyOptional({ description: "1–365 (default 30)" }) @Allow() InvoiceDueDays?: string | number;
   @ApiPropertyOptional({ enum: ["ratio", "average"] }) @Allow() ComboPriceDistribution?: string;
   @ApiPropertyOptional({ enum: ["warn", "strict"] }) @Allow() BelowPurchasePriceAction?: string;
   @ApiPropertyOptional({ enum: ["regular", "without_tax"] }) @Allow() DefaultTransactionType?: string;

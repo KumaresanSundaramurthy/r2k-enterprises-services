@@ -9,6 +9,7 @@ import { CartModule } from "./cart/cart.module";
 import { OrdersModule } from "./orders/orders.module";
 import { PaymentsModule } from "./payments/payments.module";
 import { CoreModule } from "./core/core.module";
+import { QueueModule } from "./queue/queue.module";
 import { LibrariesModule } from "./libraries/libraries.module";
 import { CustomersModule } from "./modules/customers/customers.module";
 import { VendorsModule } from "./modules/vendors/vendors.module";
@@ -58,6 +59,7 @@ import { RemindersModule } from "./modules/reminders/reminders.module";
 @Module({
   imports: [
     CoreModule,
+    QueueModule,
     LibrariesModule,
     RedisModule,
     MailModule,

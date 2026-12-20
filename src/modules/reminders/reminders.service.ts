@@ -1,8 +1,11 @@
 import { Injectable, Logger, NotFoundException } from "@nestjs/common";
+import { InjectQueue } from "@nestjs/bullmq";
+import { Queue } from "bullmq";
 import { MailService } from "../../common/mail/mail.service";
 import { buildReminderEmail, renderTemplate, ReminderTokenData } from "./reminder-email";
 import { RemindersRepository, ReminderRule, InvoiceForPreview } from "./reminders.repository";
 import { SendManualReminderDto } from "./dto/reminder.dto";
+import { ReminderJobData } from "./reminders.worker";
 
 @Injectable()
 export class RemindersService {
@@ -10,7 +13,8 @@ export class RemindersService {
 
   constructor(
     private readonly repo: RemindersRepository,
-    private readonly mail: MailService
+    private readonly mail: MailService,
+    @InjectQueue("reminders") private readonly queue: Queue,
   ) {}
 
   /**
@@ -156,93 +160,125 @@ export class RemindersService {
       TransUID:        dto.TransUID,
       SentType:        "Manual",
       SentByUserUID:   userUID,
+      CustomerUID:     dto.CustomerUID ?? 0,
+      CustomerName:    dto.ToName,
       ToEmail:         dto.ToEmail,
       MailSubject:     dto.MailSubject || null,
+      MailBody:        dto.MailBody    || null,
     });
 
     this.logger.log(`Manual reminder sent: inv ${dto.TransUID} → ${dto.ToEmail} by user ${userUID}`);
   }
 
-  /* ── Cron / trigger entry point ── */
+  /* ── Queue-based trigger (called by POST /api/reminders/automatic/fire) ── */
 
   /**
-   * Fire reminder emails for all orgs with enabled rules.
-   * Called by the internal cron (RemindersCron) and the external POST /api/reminders/fire endpoint.
+   * Fetches all matching invoices across all orgs and pushes one BullMQ job per invoice.
+   * Returns immediately — the queue workers handle actual sending at concurrency 20.
+   * @returns void
    */
-  async fireAllReminders(): Promise<void> {
+  async queueAllReminders(): Promise<void> {
     const today   = this.todayStr();
     const orgUIDs = await this.repo.activeOrgUIDs();
-    this.logger.log(`Reminders: checking ${orgUIDs.length} org(s) for ${today}`);
+    this.logger.log(`Reminders: queueing for ${orgUIDs.length} org(s) on ${today}`);
 
     for (const orgUID of orgUIDs) {
-      await this.fireForOrg(orgUID, today);
+      const [rules, orgName, admin] = await Promise.all([
+        this.repo.enabledRules(orgUID),
+        this.repo.orgName(orgUID),
+        this.repo.orgSuperAdminEmail(orgUID),
+      ]);
+
+      for (const rule of rules) {
+        if (rule.Type !== "Automatic") continue;
+        if (!rule.MailSubject || !rule.MailBody) {
+          this.logger.warn(`Reminder rule ${rule.ReminderRuleUID} skipped — no email template`);
+          continue;
+        }
+
+        const invoices = await this.repo.matchingInvoices(orgUID, rule.DayOffset, today);
+        const jobs: { name: string; data: ReminderJobData; opts: object }[] = [];
+
+        for (const inv of invoices) {
+          if (!inv.CustomerEmail) continue;
+          if (await this.repo.alreadySent(rule.ReminderRuleUID, inv.TransUID, today)) continue;
+
+          const tokenData: ReminderTokenData = {
+            CustomerName: String(inv.CustomerName ?? "Customer"),
+            InvoiceNo:    inv.UniqueNumber,
+            InvoiceDate:  this.formatDate(inv.TransDate),
+            DueDate:      this.formatDate(inv.DueDate),
+            DueAmount:    this.formatAmount(Number(inv.BalanceAmount)),
+            CompanyName:  orgName || "Your Company",
+          };
+
+          const { subject, html } = buildReminderEmail(rule.MailSubject, rule.MailBody, tokenData);
+          const replyTo = rule.MailFrom || (admin ? admin.email : null);
+
+          jobs.push({
+            name: "send-reminder",
+            data: {
+              orgUID,
+              ruleUID:       rule.ReminderRuleUID,
+              transUID:      inv.TransUID,
+              customerUID:   Number(inv.CustomerUID),
+              customerEmail: inv.CustomerEmail,
+              customerName:  tokenData.CustomerName,
+              subject,
+              html,
+              replyTo:  replyTo  ?? null,
+              cc:  rule.MailCC  ?? null,
+              bcc: rule.MailBCC ?? null,
+            },
+            opts: { attempts: 3, backoff: { type: "exponential", delay: 5000 } },
+          });
+        }
+
+        if (jobs.length > 0) {
+          await this.queue.addBulk(jobs);
+          this.logger.log(`Queued ${jobs.length} jobs for rule ${rule.ReminderRuleUID}`);
+        }
+      }
     }
 
-    // Keep log table clean — purge entries older than 90 days
     await this.repo.pruneLog(this.daysAgo(90));
   }
 
   /**
-   * @param orgUID - Organisation UID
-   * @param today - YYYY-MM-DD
+   * Sends one reminder email and logs it. Called by RemindersWorker per job.
+   * @param data - ReminderJobData from the BullMQ job
+   * @returns void
    */
-  private async fireForOrg(orgUID: number, today: string): Promise<void> {
-    const [rules, orgName, admin] = await Promise.all([
-      this.repo.enabledRules(orgUID),
-      this.repo.orgName(orgUID),
-      this.repo.orgSuperAdminEmail(orgUID),
-    ]);
+  async processSingleReminder(data: ReminderJobData): Promise<void> {
+    const today = this.todayStr();
 
-    for (const rule of rules) {
-      if (rule.Type !== "Automatic") continue;
-      if (!rule.MailSubject || !rule.MailBody) {
-        this.logger.warn(`Reminder ${rule.ReminderRuleUID} skipped — no email template configured`);
-        continue;
-      }
+    // Guard against duplicate sends on job retry
+    if (await this.repo.alreadySent(data.ruleUID, data.transUID, today)) return;
 
-      const invoices = await this.repo.matchingInvoices(orgUID, rule.DayOffset, today);
+    await this.mail.send(data.customerEmail, data.customerName, data.subject, data.html, {
+      ...(data.replyTo ? { replyTo: data.replyTo } : {}),
+      ...(data.cc      ? { cc:  data.cc  }         : {}),
+      ...(data.bcc     ? { bcc: data.bcc }          : {}),
+    });
 
-      for (const inv of invoices) {
-        if (!inv.CustomerEmail) continue;
-        if (await this.repo.alreadySent(rule.ReminderRuleUID, inv.TransUID, today)) continue;
+    this.logger.log(`Email sent: rule ${data.ruleUID}, trans ${data.transUID} → ${data.customerEmail}`);
 
-        const tokenData: ReminderTokenData = {
-          CustomerName: String(inv.CustomerName ?? "Customer"),
-          InvoiceNo:    inv.UniqueNumber,
-          InvoiceDate:  this.formatDate(inv.TransDate),
-          DueDate:      this.formatDate(inv.DueDate),
-          DueAmount:    this.formatAmount(Number(inv.BalanceAmount)),
-          CompanyName:  orgName || "Your Company",
-        };
-
-        try {
-          const { subject, html } = buildReminderEmail(rule.MailSubject, rule.MailBody, tokenData);
-          const replyTo = rule.MailFrom || (admin ? admin.email : undefined);
-          await this.mail.send(
-            inv.CustomerEmail,
-            tokenData.CustomerName,
-            subject,
-            html,
-            {
-              ...(replyTo           ? { replyTo }             : {}),
-              ...(rule.MailCC       ? { cc:  rule.MailCC  }   : {}),
-              ...(rule.MailBCC      ? { bcc: rule.MailBCC }   : {}),
-            }
-          );
-          await this.repo.logSend({
-            OrgUID:          orgUID,
-            ReminderRuleUID: rule.ReminderRuleUID,
-            TransUID:        inv.TransUID,
-            SentType:        "Automatic",
-            SentByUserUID:   null,
-            ToEmail:         inv.CustomerEmail,
-            MailSubject:     subject,
-          });
-          this.logger.log(`Reminder sent: rule ${rule.ReminderRuleUID}, inv ${inv.UniqueNumber} → ${inv.CustomerEmail}`);
-        } catch (err) {
-          this.logger.error(`Reminder send failed: rule ${rule.ReminderRuleUID}, inv ${inv.UniqueNumber}`, err);
-        }
-      }
+    try {
+      await this.repo.logSend({
+        OrgUID:          data.orgUID,
+        ReminderRuleUID: data.ruleUID,
+        TransUID:        data.transUID,
+        SentType:        "Automatic",
+        SentByUserUID:   null,
+        CustomerUID:     data.customerUID,
+        CustomerName:    data.customerName,
+        ToEmail:         data.customerEmail,
+        MailSubject:     data.subject,
+        MailBody:        data.html,
+      });
+      this.logger.log(`Log inserted: rule ${data.ruleUID}, trans ${data.transUID}`);
+    } catch (logErr) {
+      this.logger.error(`logSend failed for trans ${data.transUID}: ${(logErr as Error).message}`);
     }
   }
 

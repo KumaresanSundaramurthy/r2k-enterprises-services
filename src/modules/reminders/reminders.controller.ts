@@ -1,5 +1,6 @@
-import { Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Param, ParseIntPipe, Post, Put, Query, UnauthorizedException, UseGuards } from "@nestjs/common";
+import { Body, Controller, Delete, Get, Headers, HttpCode, HttpStatus, Logger, Param, ParseIntPipe, Post, Put, Query, UnauthorizedException, UseGuards } from "@nestjs/common";
 import { ApiBearerAuth, ApiOperation, ApiTags } from "@nestjs/swagger";
+import { AuthTokenService } from "../../auth/services/auth-token.service";
 import { ErpSession } from "../../auth/decorators/erp-session.decorator";
 import { ErpSessionGuard } from "../../auth/guards/erp-session.guard";
 import { ErpSessionContext } from "../../auth/interfaces/erp-session.interface";
@@ -10,7 +11,12 @@ import { RemindersService } from "./reminders.service";
 @ApiTags("Reminders")
 @Controller("api/reminders")
 export class RemindersController {
-  constructor(private readonly service: RemindersService) {}
+  private readonly logger = new Logger(RemindersController.name);
+
+  constructor(
+    private readonly service: RemindersService,
+    private readonly authToken: AuthTokenService,
+  ) {}
 
   @Get()
   @ApiBearerAuth()
@@ -98,16 +104,22 @@ export class RemindersController {
     return { ok: true };
   }
 
-  /* ── External cron trigger ── */
+  /* ── External cron trigger (cron-job.org) ── */
 
-  @Post("fire")
+  @Post("automatic/fire")
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: "Trigger reminders cron — called by external scheduler (requires X-Cron-Secret header)" })
-  async fire(@Headers("x-cron-secret") secret: string) {
-    if (!process.env.CRON_SECRET || secret !== process.env.CRON_SECRET) {
-      throw new UnauthorizedException("Invalid cron secret");
+  @ApiOperation({ summary: "Trigger automatic reminders — called by cron-job.org scheduler (Authorization: Bearer <REMINDERS_CRON_TOKEN>)" })
+  async automaticFire(@Headers("authorization") authHeader: string) {
+    const token = authHeader?.startsWith("Bearer ") ? authHeader.slice(7).trim() : null;
+    if (!token || !this.authToken.verifyCronToken(token)) {
+      throw new UnauthorizedException("Invalid token");
     }
-    await this.service.fireAllReminders();
+    // Respond immediately so cron-job.org doesn't timeout; queueing runs in background
+    setImmediate(() => {
+      this.service.queueAllReminders().catch((err: Error) => {
+        this.logger.error(`queueAllReminders failed: ${err.message}`, err.stack);
+      });
+    });
     return { ok: true, firedAt: new Date().toISOString() };
   }
 }

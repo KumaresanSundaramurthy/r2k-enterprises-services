@@ -333,6 +333,7 @@ export class SessionService {
     const row: Record<string, unknown> = (await this.sessionData.getTransactionSettings(orgUID).catch(() => null)) ?? {};
     const defaults: Record<string, unknown> = {
       InvoiceCancelAction: "ask",
+      InvoiceDueDays: 7,
       SalesReturnCancelAction: "ask",
       SalesReturnItemMethod: "Manual",
       TermsAndConditions: "",

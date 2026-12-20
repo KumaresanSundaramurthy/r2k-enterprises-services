@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import { Knex } from "knex";
-import { phpRound } from "../../common/utils/php-compat";
+import { phpRound, todayDate } from "../../common/utils/php-compat";
 import { AMOUNT_DECIMALS } from "../../core/constants";
 import { WriteContext } from "../../core/request/write-context";
 import { CiValidationError } from "../../core/response/ci-response";
@@ -13,7 +13,7 @@ import { CustomerNotesService } from "../transactions/customer-notes.service";
 import { DocumentEffectsService, PartyLedgerEntry } from "../transactions/document-effects.service";
 import { DocumentPaymentsService } from "../transactions/document-payments.service";
 import { UploadedFile } from "../transactions/transaction-attachments.service";
-import { SaveInput, TransactionEngineService } from "../transactions/transaction-engine.service";
+import { addDays, SaveInput, TransactionEngineService } from "../transactions/transaction-engine.service";
 import { Form, TransAmounts } from "../transactions/transaction-form";
 import { DELIVERY_CHALLAN, INVOICE, PROFORMA_INVOICE, QUOTATION, SALES_ORDER } from "../transactions/transaction-kinds";
 import { TransactionSerialsService } from "../transactions/transaction-serials.service";
@@ -115,9 +115,12 @@ export class InvoicesService {
       source(PROFORMA_INVOICE, from.proForma),
       source(DELIVERY_CHALLAN, from.challan),
     ]);
+    const dueDays = Number(basics.InvoiceDueDays) >= 1 ? Number(basics.InvoiceDueDays) : 7;
     return {
       ...basics,
       ...lookups,
+      DefaultDueDays: dueDays,
+      DefaultDueDate: addDays(todayDate(), dueDays),
       FromSalesOrderUID: from.salesOrder,
       SalesOrderData: so,
       SalesOrderItems: soItems,

@@ -31,6 +31,7 @@ export class PreviewReminderDto {
 export class SendManualReminderDto {
   @ApiProperty() @IsInt() ReminderRuleUID: number;
   @ApiProperty() @IsInt() TransUID: number;
+  @ApiPropertyOptional() @IsOptional() @IsInt() CustomerUID?: number;
   /* Comma-separated — may include extra recipients added by the user */
   @ApiProperty() @IsString() @MaxLength(500) ToEmail: string;
   @ApiProperty() @IsString() @MaxLength(200) ToName: string;
