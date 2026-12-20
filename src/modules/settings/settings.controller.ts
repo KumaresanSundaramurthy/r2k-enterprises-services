@@ -29,9 +29,14 @@ import {
   ThermalConfigFormDto,
   ThermalConfigIdDto,
   TransactionSettingsFormDto,
+  WorkflowRuleFormDto,
+  WorkflowRuleIdDto,
+  WorkflowRuleQueryDto,
+  WorkflowRuleToggleDto,
 } from "./dto/settings.dto";
 import { GeneralSettingsService } from "./general-settings.service";
 import { PrintConfigService } from "./print-config.service";
+import { WorkflowRulesService } from "./workflow-rules.service";
 
 // Every Settings controller: CI3 JWT, CI3 response format, under /api/settings like the CI3 URLs
 const SettingsController = (tag: string) =>
@@ -276,5 +281,47 @@ export class AdditionalChargesController {
   @ApiOperation({ summary: "Delete a charge (not a system charge or one used in a transaction)" })
   async deleteAdditionalCharge(@Body() dto: ChargeIdDto, @Req() req: Request) {
     return ciSuccess(await this.charges.delete(postInt(dto, "acChargeUID"), writeContext(dto, req)));
+  }
+}
+
+// Settings → Workflow Rules
+@SettingsController("Settings: Workflow Rules")
+export class WorkflowRulesController {
+  constructor(private readonly service: WorkflowRulesService) {}
+
+  @Get("workflowrules")
+  @ApiOperation({ summary: "List all rules (Rules, TotalCount) or one rule by uid (Rule, Conditions, Actions)" })
+  async workflowrules(@Query() dto: WorkflowRuleQueryDto) {
+    if (dto.uid && Number(dto.uid) > 0) {
+      return ciSuccess(await this.service.getOne(dto.orgId, postInt(dto, "uid")));
+    }
+    return ciSuccess(await this.service.getList(dto.orgId));
+  }
+
+  @Post("workflowrules")
+  @HttpCode(HttpStatus.OK)
+  @AcceptForm()
+  @ApiOperation({ summary: "Create or update a workflow rule with its conditions and actions" })
+  async saveWorkflowRule(@Body() dto: WorkflowRuleFormDto, @Req() req: Request) {
+    await this.service.save({ ...dto }, writeContext(dto, req));
+    return ciSuccess({});
+  }
+
+  @Post("workflowrules/delete")
+  @HttpCode(HttpStatus.OK)
+  @AcceptForm()
+  @ApiOperation({ summary: "Soft-delete a workflow rule" })
+  async deleteWorkflowRule(@Body() dto: WorkflowRuleIdDto, @Req() req: Request) {
+    await this.service.delete(postInt(dto, "uid"), writeContext(dto, req));
+    return ciSuccess({});
+  }
+
+  @Post("workflowrules/toggle")
+  @HttpCode(HttpStatus.OK)
+  @AcceptForm()
+  @ApiOperation({ summary: "Toggle a rule's active / inactive status" })
+  async toggleWorkflowRule(@Body() dto: WorkflowRuleToggleDto, @Req() req: Request) {
+    await this.service.toggle(postInt(dto, "uid"), postInt(dto, "IsActive"), writeContext(dto, req));
+    return ciSuccess({});
   }
 }

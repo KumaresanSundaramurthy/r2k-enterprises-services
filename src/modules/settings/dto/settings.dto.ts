@@ -163,6 +163,32 @@ export class PrefixFormDto extends OrgUserContextDto {
   @ApiPropertyOptional() @Allow() isDefault?: string | number;
 }
 
+// ── Workflow rules ──────────────────────────────────────────────────────────
+
+export class WorkflowRuleQueryDto extends OrgContextDto {
+  @ApiPropertyOptional({ type: Number, description: "Omit to list all; set to fetch a single rule" }) @Allow() uid?: string | number;
+}
+
+export class WorkflowRuleFormDto extends OrgUserContextDto {
+  @ApiPropertyOptional({ description: "0 / empty = create" }) @Allow() WorkflowRuleUID?: string | number;
+  @ApiProperty() @Allow() RuleName!: string;
+  @ApiPropertyOptional() @Allow() Description?: string;
+  @ApiProperty() @Allow() ModuleName!: string;
+  @ApiProperty() @Allow() TriggerEvent!: string;
+  @ApiPropertyOptional({ enum: ["AND", "OR"], default: "AND" }) @Allow() ConditionLogic?: string;
+  @ApiPropertyOptional({ description: "Array of {FieldName, Operator, FieldValue}" }) @Allow() Conditions?: any[];
+  @ApiProperty({ description: "Array of {ActionType, ActionConfig}" }) @Allow() Actions!: any[];
+}
+
+export class WorkflowRuleIdDto extends OrgUserContextDto {
+  @ApiProperty({ type: Number }) @Allow() uid!: string | number;
+}
+
+export class WorkflowRuleToggleDto extends OrgUserContextDto {
+  @ApiProperty({ type: Number }) @Allow() uid!: string | number;
+  @ApiProperty({ type: Number, description: "1 = active, 0 = inactive" }) @Allow() IsActive!: string | number;
+}
+
 // ── Additional charges ──────────────────────────────────────────────────────
 
 export class ChargeIdDto extends OrgUserContextDto {
