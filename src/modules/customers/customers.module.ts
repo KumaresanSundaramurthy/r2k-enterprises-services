@@ -30,6 +30,6 @@ import { CustomersService } from "./customers.service";
     CustomerGroupWriteService,
     CustomerGroupsRepository,
   ],
-  exports: [CustomersRepository, CustomerGroupsRepository, CustomerCacheService],
+  exports: [CustomersRepository, CustomerGroupsRepository, CustomerCacheService, CustomerWriteService],
 })
 export class CustomersModule {}

@@ -75,7 +75,15 @@ export class SessionService {
     built.payload.User.SessionToken = sessionToken;
 
     const redisKey = `${randomUUID()}-${userUID}`;
-    await this.redis.set(redisKey, built.payload, ttl);
+    await this.upstash.set(redisKey, built.payload, ttl);
+
+    // Track this session under the role so fan-out can update PermsDirtyAt when role perms change.
+    const roleUID = toInt(user.UserRoleUID);
+    if (roleUID > 0) {
+      const activeKey = this.redis.orgKey(`role-active-sessions-${roleUID}`, orgToken);
+      await this.upstash.sadd(activeKey, redisKey).catch(() => undefined);
+      await this.upstash.expire(activeKey, ttl).catch(() => undefined);
+    }
 
     const { device } = meta;
     const deviceLabel = `${device.browser} / ${device.os} (${device.deviceType})`;
@@ -88,7 +96,7 @@ export class SessionService {
       LastLoginDevice: loginType === "WEB" ? deviceLabel : `${loginType} / ${deviceLabel}`,
     });
 
-    await this.redis.set(this.redis.envKey(`UserActiveSession_${userUID}`), sessionToken, ttl);
+    await this.upstash.set(this.redis.envKey(`UserActiveSession_${userUID}`), sessionToken, ttl);
     await this.writeUserCaches(userUID, orgToken, built, user, ttl);
 
     /* Clamp JWT expiry to subscription grace-end so an expiring subscription is enforced. */
@@ -114,7 +122,7 @@ export class SessionService {
     const roleUID = toInt(session.data.User.RoleUID);
     const orgToken = String(session.data.Org.OrgToken ?? "");
 
-    await this.redis.del(
+    await this.upstash.del(
       this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
       this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
       this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken),
@@ -125,7 +133,7 @@ export class SessionService {
     if (!user) return;
 
     const built = await this.buildSession(user);
-    const remainingTtl = await this.redis.ttl(session.key);
+    const remainingTtl = await this.upstash.ttl(session.key);
     /* extendToFull: used after payment so the session gets a full TTL instead of the leftover. */
     const ttl = extendToFull ? this.tokens.sessionTtlSeconds : (remainingTtl > 0 ? remainingTtl : this.tokens.sessionTtlSeconds);
 
@@ -135,14 +143,14 @@ export class SessionService {
     built.payload.User.auditId = session.data.User.auditId ?? 0;
     built.payload.User.LastLoginOn = session.data.User.LastLoginOn ?? null;
     built.payload.User.LastLoginDevice = session.data.User.LastLoginDevice ?? null;
-    await this.redis.set(session.key, built.payload, ttl);
+    await this.upstash.set(session.key, built.payload, ttl);
     await this.writeUserCaches(userUID, orgToken, built, user, ttl);
-    await this.redis.del(this.redis.orgKey("org-info", orgToken));
+    await this.upstash.del(this.redis.orgKey("org-info", orgToken));
   }
 
   // Login::logout — closes the audit row, revokes the single-session token and clears user/org caches.
   async destroySession(redisKey: string): Promise<void> {
-    const data = await this.redis.get<ErpSessionPayload>(redisKey);
+    const data = await this.upstash.get<ErpSessionPayload>(redisKey);
     if (data?.User) {
       const auditId = toInt(data.User.auditId);
       if (auditId > 0) {
@@ -153,26 +161,30 @@ export class SessionService {
       const orgToken = String(data.Org?.OrgToken ?? data.User.OrgToken ?? "");
       if (userUID > 0) {
         await this.revokeActiveSession(userUID);
-        await this.redis.del(...USER_CACHE_TYPES.map((type) => this.redis.userKey(type, userUID, orgToken)));
+        await this.upstash.del(...USER_CACHE_TYPES.map((type) => this.redis.userKey(type, userUID, orgToken)));
       }
 
       const roleUID = toInt(data.User.RoleUID);
       if (roleUID > 0) {
-        await this.redis.del(
-          this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
-          this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
-          this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken),
-          this.redis.orgKey(`role-tabs-${roleUID}`, orgToken)
-        );
+        const activeKey = this.redis.orgKey(`role-active-sessions-${roleUID}`, orgToken);
+        await Promise.all([
+          this.upstash.del(
+            this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
+            this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
+            this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken),
+            this.redis.orgKey(`role-tabs-${roleUID}`, orgToken)
+          ),
+          this.upstash.srem(activeKey, redisKey).catch(() => undefined),
+        ]);
       }
-      await this.redis.del(this.redis.orgKey("org-users", orgToken));
+      await this.upstash.del(this.redis.orgKey("org-users", orgToken));
     }
-    await this.redis.del(redisKey);
+    await this.upstash.del(redisKey);
   }
 
   // Ends whatever session the user currently has (after a password change or reset).
   async revokeActiveSession(userUID: number): Promise<void> {
-    await this.redis.del(this.redis.envKey(`UserActiveSession_${userUID}`));
+    await this.upstash.del(this.redis.envKey(`UserActiveSession_${userUID}`));
     await this.userRepository.clearSessionToken(userUID);
   }
 
@@ -187,7 +199,7 @@ export class SessionService {
     ];
     // allSettled so a single Redis failure does not block the remaining writes or fail login.
     const results = await Promise.allSettled(
-      entries.map(({ key, value }) => this.redis.set(this.redis.userKey(key, userUID, orgToken), value, ttl))
+      entries.map(({ key, value }) => this.upstash.set(this.redis.userKey(key, userUID, orgToken), value, ttl))
     );
     results.forEach((r, i) => {
       if (r.status === "rejected") {
@@ -223,7 +235,7 @@ export class SessionService {
             this.logger.error(`getModules DB query failed: ${err.message}`);
             return [] as DbRow[];
           });
-          await this.redis.set(this.redis.globalKey("global-modules"), modules, 0);
+          await this.upstash.set(this.redis.globalKey("global-modules"), modules, 0);
           return modules;
         })(),
         this.sessionData.getOrgGeneralSettings(orgUID),
@@ -300,12 +312,35 @@ export class SessionService {
       await this.upstash.set(this.redis.orgKey("has-price-lists", orgToken), priceListCount > 0, 0);
     }
 
+    /* Embed the current dirty timestamp so CI3 Middleware can detect perm changes without an extra
+       Redis call — it compares PermsDirtyAt vs PermsSeenAt from the already-loaded session. */
+    const roleDirtyTs = await this.upstash.get<number>(
+      this.redis.orgKey(`role-perms-dirty-${roleUID}`, orgToken)
+    ).catch(() => null) ?? 0;
+    payload.User.PermsDirtyAt = roleDirtyTs;
+    payload.User.PermsSeenAt  = roleDirtyTs;
+
+    /* Embed the set of allowed controller names derived from role menus/submenus.
+       CI3 Middleware reads this directly from the session, eliminating 2 Redis calls per page load. */
+    const _ctrl = new Set<string>();
+    for (const sm of subMenus) {
+      const first = ((sm.UrlPath as string) ?? "").replace(/^\//, "").split("/")[0];
+      if (first) _ctrl.add(first.toLowerCase());
+    }
+    for (const mm of menus) {
+      if (mm.IsDirectLink && mm.DirectUrl) {
+        const first = ((mm.DirectUrl as string) ?? "").replace(/^\//, "").split("/")[0];
+        if (first) _ctrl.add(first.toLowerCase());
+      }
+    }
+    payload.AllowedControllers = [..._ctrl];
+
     return { payload, menus, subMenus, modules };
   }
 
   /* Force-rebuild the global modules cache. Call this after any change to ModuleTbl. */
   async refreshGlobalModulesCache(): Promise<void> {
-    await this.redis.del(this.redis.globalKey("global-modules"));
+    await this.upstash.del(this.redis.globalKey("global-modules"));
     await this.cached(this.redis.globalKey("global-modules"), 0, () =>
       this.sessionData.getModules().catch((err: Error) => {
         this.logger.error(`getModules DB query failed on cache refresh: ${err.message}`);
@@ -316,15 +351,15 @@ export class SessionService {
 
   /* Force-rebuild the global attachment config cache. Call this after any change to AttachmentSlotConfigTbl. */
   async refreshGlobalAttachCfgCache(): Promise<void> {
-    await this.redis.del(this.redis.globalKey("global-attach-cfg"));
+    await this.upstash.del(this.redis.globalKey("global-attach-cfg"));
     await this.loadAttachmentConfig();
   }
 
   private async cached<T>(key: string, ttl: number, load: () => Promise<T>): Promise<T> {
-    const hit = await this.redis.get<T>(key);
+    const hit = await this.upstash.get<T>(key);
     if (hit !== null && !(Array.isArray(hit) && hit.length === 0)) return hit;
     const value = await load();
-    await this.redis.set(key, value, ttl);
+    await this.upstash.set(key, value, ttl);
     return value;
   }
 
@@ -365,7 +400,7 @@ export class SessionService {
         AcceptedTypes: row.AcceptedTypes,
       };
     }
-    await this.redis.set(this.redis.globalKey("global-attach-cfg"), config, 0);
+    await this.upstash.set(this.redis.globalKey("global-attach-cfg"), config, 0);
     return config;
   }
 

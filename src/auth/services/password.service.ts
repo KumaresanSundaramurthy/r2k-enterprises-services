@@ -2,6 +2,7 @@ import { BadRequestException, ForbiddenException, GoneException, Injectable, Log
 import { randomBytes } from "crypto";
 import { MailService } from "../../common/mail/mail.service";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { hashPassword, nowDateTime, parseDateTime, phpBool, toInt, verifyPassword } from "../../common/utils/php-compat";
 import { ErpSessionContext } from "../interfaces/erp-session.interface";
 import { ErpUserRepository } from "../repositories/erp-user.repository";
@@ -32,6 +33,7 @@ export class PasswordService {
     private readonly sessions: SessionService,
     private readonly tokens: AuthTokenService,
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly mail: MailService,
     private readonly notificationService: NotificationService
   ) {}
@@ -140,7 +142,7 @@ export class PasswordService {
 
     // The user must sign in again with the new password
     await this.sessions.revokeActiveSession(userUID);
-    await this.redis.del(session.key);
+    await this.upstash.del(session.key);
     return { message: "Updated Successfully", requireReLogin: true };
   }
 

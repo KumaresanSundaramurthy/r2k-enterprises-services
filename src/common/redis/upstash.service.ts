@@ -36,6 +36,26 @@ export class UpstashService {
     if (fields.length > 0) await this.command(["HDEL", key, ...fields]);
   }
 
+  async sadd(key: string, ...members: string[]): Promise<void> {
+    if (members.length > 0) await this.command(["SADD", key, ...members]);
+  }
+
+  async srem(key: string, ...members: string[]): Promise<void> {
+    if (members.length > 0) await this.command(["SREM", key, ...members]);
+  }
+
+  async smembers(key: string): Promise<string[]> {
+    return (await this.command<string[]>(["SMEMBERS", key])) ?? [];
+  }
+
+  async expire(key: string, ttlSeconds: number): Promise<void> {
+    await this.command(["EXPIRE", key, String(Math.floor(ttlSeconds))]);
+  }
+
+  async ttl(key: string): Promise<number> {
+    return (await this.command<number>(["TTL", key])) ?? -2;
+  }
+
   // Several commands in one request (Upstash /pipeline), like CI3 pipeline()
   async pipeline(commands: string[][]): Promise<void> {
     const url = (process.env.UPSTASH_REDIS_REST_URL || "").replace(/\/+$/, "");

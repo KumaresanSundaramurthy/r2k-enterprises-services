@@ -27,6 +27,7 @@ import { addressFromForm, buildCustomerRow, CUSTOMER_TABLES } from "./customer-f
 import { customerFormValidator } from "./customer-form.validator";
 import { CustomerTranslationService } from "./customer-translation.service";
 import { CustomerFormDto } from "./dto/customer-form.dto";
+import { CustomerBulkImportDto, CustomerImportRowDto } from "./dto/customer-import.dto";
 import { CustomersRepository } from "./customers.repository";
 import { CustomersService } from "./customers.service";
 
@@ -440,6 +441,51 @@ export class CustomerWriteService {
       };
     }
     return entry;
+  }
+
+  /** Bulk import rows from CSV. Each row is attempted independently; failures are collected, not thrown. */
+  async bulkImport(dto: CustomerBulkImportDto, ctx: WriteContext): Promise<{ success: number; skipped: number; errors: number; errorDetails: { row: number; message: string }[] }> {
+    const rows        = dto.rows ?? [];
+    const dupAction   = dto.duplicateAction === "update" ? "update" : "skip";
+    let   success     = 0;
+    let   skipped     = 0;
+    const errorDetails: { row: number; message: string }[] = [];
+
+    for (let i = 0; i < rows.length; i++) {
+      const raw = rows[i];
+      try {
+        /* Check for duplicate by name + mobile */
+        if (dupAction === "skip") {
+          const exists = await this.customers.findByNameAndMobile(ctx.orgUID, raw.CustomerName, raw.Mobile ?? "");
+          if (exists) { skipped++; continue; }
+        }
+
+        const form: CustomerFormDto = {
+          Name               : raw.CustomerName,
+          MobileNumber       : raw.Mobile        ?? "",
+          EmailAddress       : raw.Email         ?? "",
+          GSTIN              : raw.GSTIN          ?? "",
+          DebitCreditAmount  : raw.OpeningBalance ?? "0",
+          DebitCreditCheck   : raw.OpeningBalanceType === "Credit" ? "Credit" : "Debit",
+          CountryCode        : "+91",
+          CountryISO2        : "IN",
+          BillAddrLine1      : raw.BillingAddress ?? "",
+          BillAddrCity       : raw.City           ?? "",
+          BillAddrState      : raw.State          ?? "",
+          BillAddrPincode    : raw.Pincode        ?? "",
+          IsImport           : 1,
+          ImportJobUID       : dto.importJobUID ?? null,
+        } as unknown as CustomerFormDto;
+
+        await this.create(form, ctx);
+        success++;
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Unknown error";
+        errorDetails.push({ row: i + 2, message: msg });
+      }
+    }
+
+    return { success, skipped, errors: errorDetails.length, errorDetails };
   }
 
   // returnList = 1: page 1 of the list and the stats, so the page refreshes without another call (never fails the save)

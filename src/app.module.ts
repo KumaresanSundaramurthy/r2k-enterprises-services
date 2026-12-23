@@ -55,6 +55,7 @@ import { BillingModule } from "./modules/billing/billing.module";
 import { SignupModule } from "./modules/signup/signup.module";
 import { NotificationsModule } from "./modules/notifications/notifications.module";
 import { RemindersModule } from "./modules/reminders/reminders.module";
+import { DataImportModule } from "./modules/data-import/data-import.module";
 
 @Module({
   imports: [
@@ -107,6 +108,7 @@ import { RemindersModule } from "./modules/reminders/reminders.module";
     SignupModule,
     NotificationsModule,
     RemindersModule,
+    DataImportModule,
     AuthModule,
     ShopAuthModule,
     ProductsModule,

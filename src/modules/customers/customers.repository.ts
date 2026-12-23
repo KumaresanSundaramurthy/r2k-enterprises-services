@@ -489,6 +489,15 @@ export class CustomersRepository extends BaseRepository {
     return customerUID;
   }
 
+  /* Used by bulk import to skip duplicates */
+  async findByNameAndMobile(orgUID: number, name: string, mobile: string): Promise<boolean> {
+    const q = this.read("Customers.CustomerTbl")
+      .where({ OrgUID: orgUID, Name: name, IsDeleted: 0 });
+    if (mobile) { q.where({ MobileNumber: mobile }); }
+    const row = await q.first();
+    return !!row;
+  }
+
   // getAttachmentSortStats — highest SortOrder, count and total size of the customer's attachments
   async attachmentStats(orgUID: number, customerUID: number) {
     const row = await this.read("Customers.CustomerAttachmentsTbl")

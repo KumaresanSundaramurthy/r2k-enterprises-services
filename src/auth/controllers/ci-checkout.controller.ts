@@ -11,6 +11,7 @@ import { RazorpaySubscriptionService } from "../services/razorpay-subscription.s
 import { SubscriptionCheckoutService } from "../services/subscription-checkout.service";
 import { ErpSessionPayload } from "../interfaces/erp-session.interface";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { AuthTokenService } from "../services/auth-token.service";
 import { SessionService } from "../services/session.service";
 
@@ -48,6 +49,7 @@ export class CiCheckoutController {
     private readonly razorpay: RazorpaySubscriptionService,
     private readonly checkout: SubscriptionCheckoutService,
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly tokens: AuthTokenService,
     private readonly sessionService: SessionService
   ) {}
@@ -92,7 +94,7 @@ export class CiCheckoutController {
     const sessionKey = (dto.sessionKey ?? "").trim();
     if (!sessionKey) return ciSuccess({ token: "", ttlSeconds: 0 });
 
-    const session = await this.redis.get<ErpSessionPayload>(sessionKey);
+    const session = await this.upstash.get<ErpSessionPayload>(sessionKey);
     if (!session) return ciSuccess({ token: "", ttlSeconds: 0 });
 
     /* Rebuild the session from DB (picks up the new Active subscription status)
@@ -107,6 +109,6 @@ export class CiCheckoutController {
   private async _readSession(req: Request): Promise<ErpSessionPayload | null> {
     const claims = (req as Request & { jwtClaims?: { key?: string } }).jwtClaims;
     if (!claims?.key) return null;
-    return this.redis.get<ErpSessionPayload>(claims.key);
+    return this.upstash.get<ErpSessionPayload>(claims.key);
   }
 }

@@ -7,6 +7,7 @@ import { CiValidationError } from "../../core/response/ci-response";
 import { hashPassword, nowDateTime, toInt } from "../../common/utils/php-compat";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { BillingService } from "../../modules/billing/billing.service";
 import { MailService } from "../../common/mail/mail.service";
 import { RolesRepository } from "../../modules/roles/roles.repository";
@@ -61,7 +62,8 @@ export class SignupService {
     private readonly mail: MailService,
     private readonly subscriptions: SubscriptionCheckService,
     private readonly rolesRepo: RolesRepository,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly upstash: UpstashService
   ) {}
 
   async doSignup(form: Form, meta: RequestMeta): Promise<LoginResult & { Message: string; IsPaidPlan: boolean; checkoutUrl?: string }> {
@@ -88,7 +90,7 @@ export class SignupService {
       const token    = randomBytes(16).toString("hex");
       const redisKey = `sub_pay_${registered.orgUID}_${token}`;
       const ttl      = Math.max(300, session.expiresIn ?? 7200);
-      await this.redis.set(
+      await this.upstash.set(
         redisKey,
         { org_uid: registered.orgUID, sector_plan_uid: registered.sectorPlanUID, flow: "signup", back_url: "subscribe" },
         ttl

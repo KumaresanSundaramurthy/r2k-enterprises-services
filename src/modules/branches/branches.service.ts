@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { toInt } from "../../common/utils/php-compat";
 import { BackgroundTaskService } from "../../core/background/background-task.service";
 import { DatabaseService } from "../../core/database/database.service";
@@ -21,7 +22,8 @@ export class BranchesService {
     private readonly orgSettings: OrgSettingsService,
     private readonly translation: TranslationService,
     private readonly background: BackgroundTaskService,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly upstash: UpstashService
   ) {}
 
   // getPageDetails — one page of branches; the CI3 JS builds the rows and pagination
@@ -134,7 +136,7 @@ export class BranchesService {
     const branchName = String(target.BranchName ?? "");
     const branchCode = String(target.BranchCode ?? "");
     const payload = { ...session.data, Org: { ...org, BranchUID: branchUID, BranchName: branchName, BranchCode: branchCode } };
-    await this.redis.set(session.key, payload, Number(process.env.LOGIN_EXPIRE_SECS) || 7200);
+    await this.upstash.set(session.key, payload, Number(process.env.LOGIN_EXPIRE_SECS) || 7200);
     return { Message: `Switched to ${branchName}`, BranchUID: branchUID, BranchName: branchName, BranchCode: branchCode };
   }
 

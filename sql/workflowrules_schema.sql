@@ -170,3 +170,70 @@ ALTER TABLE Settings.WorkflowActionsTbl
 -- Step B: drop the old ActionConfig blob (run after Step A is confirmed live)
 ALTER TABLE Settings.WorkflowActionsTbl
   DROP COLUMN IF EXISTS ActionConfig;
+
+
+-- ═══════════════════════════════════════════════════════════════════════════════
+-- Migration 3: Grouped conditions support
+--
+--   Adds two columns to WorkflowConditionsTbl:
+--     GroupUID   — which group this condition belongs to (1-based)
+--     GroupLogic — AND/OR logic applied between conditions within that group
+--
+--   WorkflowRulesTbl.ConditionLogic (unchanged) now means:
+--     logic applied BETWEEN groups (AND = all groups pass, OR = any group passes)
+--
+--   Existing rows automatically get GroupUID = 1, GroupLogic = 'AND' via
+--   the column defaults — zero data loss, fully backward compatible.
+--
+--   ADD COLUMN IF NOT EXISTS is idempotent — safe to re-run.
+--   The ADD INDEX at the end is NOT idempotent — run it once only.
+-- ═══════════════════════════════════════════════════════════════════════════════
+
+-- Step A: add GroupUID and GroupLogic columns
+ALTER TABLE Settings.WorkflowConditionsTbl
+  ADD COLUMN IF NOT EXISTS GroupUID    TINYINT          NOT NULL DEFAULT 1
+    COMMENT '1-based group number. Conditions sharing the same GroupUID are evaluated together.'
+  AFTER SortOrder,
+
+  ADD COLUMN IF NOT EXISTS GroupLogic  ENUM('AND','OR') NOT NULL DEFAULT 'AND'
+    COMMENT 'Logic applied between conditions within this group (AND / OR)'
+  AFTER GroupUID;
+
+-- Step B: compound index for efficient per-group fetch during rule evaluation
+--   NOTE: not idempotent — run once only (errors if index already exists)
+ALTER TABLE Settings.WorkflowConditionsTbl
+  ADD INDEX idx_wfc_rule_group (WorkflowRuleUID, GroupUID);
+
+
+-- ── VERIFY — run after migration to confirm everything is live ────────────────
+
+-- Confirm new columns on WorkflowConditionsTbl:
+SELECT
+  COLUMN_NAME,
+  COLUMN_TYPE,
+  COLUMN_DEFAULT,
+  IS_NULLABLE,
+  COLUMN_COMMENT
+FROM   INFORMATION_SCHEMA.COLUMNS
+WHERE  TABLE_SCHEMA = 'Settings'
+  AND  TABLE_NAME   = 'WorkflowConditionsTbl'
+ORDER  BY ORDINAL_POSITION;
+
+-- Confirm indexes on WorkflowConditionsTbl:
+SELECT INDEX_NAME, COLUMN_NAME, SEQ_IN_INDEX, NON_UNIQUE
+FROM   INFORMATION_SCHEMA.STATISTICS
+WHERE  TABLE_SCHEMA = 'Settings'
+  AND  TABLE_NAME   = 'WorkflowConditionsTbl'
+ORDER  BY INDEX_NAME, SEQ_IN_INDEX;
+
+-- Confirm existing rows defaulted correctly (should show GroupUID=1, GroupLogic='AND'):
+SELECT
+  ConditionUID,
+  WorkflowRuleUID,
+  FieldName,
+  SortOrder,
+  GroupUID,
+  GroupLogic
+FROM   Settings.WorkflowConditionsTbl
+ORDER  BY WorkflowRuleUID, GroupUID, SortOrder
+LIMIT  20;

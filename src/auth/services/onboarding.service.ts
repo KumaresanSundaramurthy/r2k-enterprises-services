@@ -1,5 +1,6 @@
 import { BadRequestException, ConflictException, Injectable, Logger } from "@nestjs/common";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { toInt } from "../../common/utils/php-compat";
 import { erpKnexWrite } from "../../config/erp-knex";
 import { ErpSessionContext } from "../interfaces/erp-session.interface";
@@ -24,7 +25,8 @@ export class OnboardingService {
 
   constructor(
     private readonly organisationRepository: OrganisationRepository,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly upstash: UpstashService
   ) {}
 
   getStates() {
@@ -112,14 +114,14 @@ export class OnboardingService {
     }
 
     // Update the live session so the onboarding gate no longer applies
-    const ttl = await this.redis.ttl(session.key);
+    const ttl = await this.upstash.ttl(session.key);
     session.data.Org.IsOnboardingComplete = 1;
     session.data.Org.PendingSignupEmail = 1;
     session.data.Org.OrgName = orgName;
     session.data.Org.OrgMobile = mobile;
     session.data.Org.StateCode = stateCode;
     session.data.Org.StateName = stateName;
-    await this.redis.set(session.key, session.data, ttl > 0 ? ttl : Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
+    await this.upstash.set(session.key, session.data, ttl > 0 ? ttl : Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
 
     return { message: "Profile completed successfully." };
   }

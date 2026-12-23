@@ -8,6 +8,7 @@ import { ciSuccess, CiValidationError } from "../../core/response/ci-response";
 import { toInt } from "../../common/utils/php-compat";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { SessionService } from "../services/session.service";
 import { SubscriptionBillingService } from "../services/subscription-billing.service";
 import { SignupService } from "../services/signup.service";
@@ -34,6 +35,7 @@ class ChangePlanDto {
 export class SubscribeController {
   constructor(
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly session: SessionService,
     private readonly billingOps: SubscriptionBillingService,
     private readonly signupService: SignupService
@@ -70,7 +72,7 @@ export class SubscribeController {
     const token  = randomBytes(16).toString("hex");
     const jwtExp = Number((req as any).jwtClaims?.exp ?? 0);
     const ttl    = jwtExp > 0 ? Math.max(300, jwtExp - Math.floor(Date.now() / 1000)) : 7200;
-    await this.redis.set(
+    await this.upstash.set(
       `sub_pay_${orgUID}_${token}`,
       { org_uid: orgUID, sector_plan_uid: sectorPlanUID, flow, back_url: "subscribe" },
       ttl
@@ -153,7 +155,7 @@ export class SubscribeController {
       session.Subscription.EndDate = endDate;
       if (flow === "signup") session.Subscription.Status = isPaid ? "PendingPayment" : "Active";
       else if (!isPaid) session.Subscription.Status = "Active";
-      await this.redis.set(sessionKey, session, loginExpiry);
+      await this.upstash.set(sessionKey, session, loginExpiry);
     }
 
     /* 4. Free plan: apply menu filter, refresh menu cache, create invoice, clean up order pointer */
@@ -210,7 +212,7 @@ export class SubscribeController {
   private async _loadSession(req: Request): Promise<{ session: ErpSessionPayload; sessionKey: string }> {
     const claims = (req as Request & { jwtClaims?: { key?: string } }).jwtClaims;
     const sessionKey = claims?.key ?? "";
-    const session = sessionKey ? await this.redis.get<ErpSessionPayload>(sessionKey) : null;
+    const session = sessionKey ? await this.upstash.get<ErpSessionPayload>(sessionKey) : null;
     if (!session) throw new Error("Session not found.");
     return { session, sessionKey };
   }

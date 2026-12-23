@@ -12,6 +12,7 @@ import { Reflector } from "@nestjs/core";
 import { Request } from "express";
 import { TokenExpiredError } from "@nestjs/jwt";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { parseDateTime, toInt } from "../../common/utils/php-compat";
 import { ErpSessionContext, ErpSessionPayload } from "../interfaces/erp-session.interface";
 import { ErpUserRepository } from "../repositories/erp-user.repository";
@@ -40,6 +41,7 @@ export class ErpSessionGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly tokens: AuthTokenService,
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly userRepository: ErpUserRepository
   ) {}
 
@@ -58,7 +60,7 @@ export class ErpSessionGuard implements CanActivate {
       throw sessionExpired("Invalid session. Please sign in again.");
     }
 
-    const data = await this.redis.get<ErpSessionPayload>(key);
+    const data = await this.upstash.get<ErpSessionPayload>(key);
     if (!data || !data.User) throw sessionExpired();
 
     await this.assertActiveSession(key, data);
@@ -76,12 +78,12 @@ export class ErpSessionGuard implements CanActivate {
     const userUID = toInt(data.User.UserUID);
     if (!storedToken || !userUID) return;
 
-    let activeToken = await this.redis.get<string>(this.redis.envKey(`UserActiveSession_${userUID}`));
+    let activeToken = await this.upstash.get<string>(this.redis.envKey(`UserActiveSession_${userUID}`));
     if (activeToken === null) {
       activeToken = await this.userRepository.getCurrentSessionToken(userUID);
     }
     if (activeToken !== storedToken) {
-      await this.redis.del(key);
+      await this.upstash.del(key);
       throw sessionExpired(
         "Your session has been terminated because your account was logged in from another device or browser."
       );

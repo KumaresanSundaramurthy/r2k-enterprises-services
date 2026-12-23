@@ -3,6 +3,7 @@ import { ApiExcludeController, ApiOperation, ApiTags } from "@nestjs/swagger";
 import { Request } from "express";
 import { AuthTokenService } from "./auth/services/auth-token.service";
 import { RedisService } from "./common/redis/redis.service";
+import { UpstashService } from "./common/redis/upstash.service";
 import { ErpSessionPayload } from "./auth/interfaces/erp-session.interface";
 import { NotificationService } from "./libraries/notification/notification.service";
 
@@ -32,6 +33,7 @@ export class PingController {
   constructor(
     private readonly tokens: AuthTokenService,
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly notifications: NotificationService
   ) {}
 
@@ -56,7 +58,7 @@ export class PingController {
     }
     if (!sessionKey) return base;
 
-    const session = await this.redis.get<ErpSessionPayload>(sessionKey);
+    const session = await this.upstash.get<ErpSessionPayload>(sessionKey);
     if (!session?.User) return base;
 
     const roleUID  = Number(session.User.RoleUID ?? 0);
@@ -64,7 +66,7 @@ export class PingController {
     if (!roleUID || !orgToken) return base;
 
     const dirtyKey = this.redis.orgKey(`role-perms-dirty-${roleUID}`, orgToken);
-    const dirtyTs  = await this.redis.get<number>(dirtyKey);
+    const dirtyTs  = await this.upstash.get<number>(dirtyKey);
 
     const orgUID  = Number(session.Org.OrgUID ?? 0);
     const userUID = Number(session.User.UserUID ?? 0);

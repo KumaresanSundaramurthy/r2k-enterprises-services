@@ -3,6 +3,7 @@ import { Request } from "express";
 import { erpKnexWrite } from "../../config/erp-knex";
 import { nowDateTime, toInt } from "../../common/utils/php-compat";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
 import { CiValidationError } from "../../core/response/ci-response";
 import { ErpJwtClaims, ErpSessionContext, ErpSessionPayload } from "../interfaces/erp-session.interface";
@@ -37,6 +38,7 @@ export class SubscriptionCheckoutService {
     private readonly billingOps: SubscriptionBillingService,
     private readonly session: SessionService,
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly signupService: SignupService
   ) {}
 
@@ -99,7 +101,7 @@ export class SubscriptionCheckoutService {
     /* Read JWT session to determine flow */
     const jwtClaims = (req as Request & { jwtClaims?: ErpJwtClaims }).jwtClaims;
     const sessionKey = jwtClaims?.key ?? "";
-    const sessionData = sessionKey ? await this.redis.get<ErpSessionPayload>(sessionKey) : null;
+    const sessionData = sessionKey ? await this.upstash.get<ErpSessionPayload>(sessionKey) : null;
     const subStatus = sessionData?.Subscription?.Status ?? "";
     const isOnboardingDone = toInt(sessionData?.Org?.IsOnboardingComplete ?? 1);
     /* Capture before refreshSession() overwrites the Redis session and clears this flag */
@@ -205,7 +207,7 @@ export class SubscriptionCheckoutService {
 
     /* Delete payment intent Redis token */
     if (token && /^[0-9a-f]{32}$/.test(token)) {
-      await this.redis.del(`sub_pay_${orgUID}_${token}`);
+      await this.upstash.del(`sub_pay_${orgUID}_${token}`);
     }
 
     /* Refresh Redis session — picks up new subscription status from DB */
@@ -222,12 +224,12 @@ export class SubscriptionCheckoutService {
        and would overwrite Redis with the old Expired status. This patch guarantees the
        CI3 middleware sees Active status and the correct EndDate on the very next request. */
     if (sessionKey) {
-      const patched = await this.redis.get<ErpSessionPayload>(sessionKey);
+      const patched = await this.upstash.get<ErpSessionPayload>(sessionKey);
       if (patched?.Subscription) {
         patched.Subscription.Status = "Active";
         patched.Subscription.EndDate = endDate;
         /* Reset to full session TTL — user was on a 2 h expired-sub window; payment succeeded so restore normal 12 h session. */
-        await this.redis.set(sessionKey, patched, Number(process.env.LOGIN_EXPIRE_SECS) || 43200);
+        await this.upstash.set(sessionKey, patched, Number(process.env.LOGIN_EXPIRE_SECS) || 43200);
       }
     }
 

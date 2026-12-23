@@ -108,17 +108,36 @@ export class WorkflowEngineService {
   }
 
   /**
-   * Evaluate a rule's condition set against the transaction data using AND/OR logic.
+   * Evaluate a rule's grouped condition set against the transaction data.
    * No conditions → rule always matches.
+   * Each group is evaluated with its own GroupLogic (AND/OR within the group).
+   * Groups are then combined with the rule-level logic (AND/OR between groups).
+   * Backward compatible: conditions without GroupUID default to group 1, logic AND.
    * @param conditions - Array of condition rows from WorkflowConditionsTbl
-   * @param logic      - "AND" or "OR"
+   * @param logic      - Rule-level "AND" or "OR" applied between groups
    * @param data       - Enriched transaction data map
    * @returns true if the rule should fire
    */
   private evaluateConditions(conditions: Row[], logic: string, data: Record<string, any>): boolean {
     if (!conditions.length) return true;
-    const results = conditions.map((c) => this.evaluateSingle(c, data));
-    return logic === "OR" ? results.some(Boolean) : results.every(Boolean);
+
+    /* Bucket conditions by GroupUID (missing → group 1 for backward compat) */
+    const groupMap = new Map<number, Row[]>();
+    for (const c of conditions) {
+      const gid = Number(c.GroupUID ?? 1);
+      if (!groupMap.has(gid)) groupMap.set(gid, []);
+      groupMap.get(gid)!.push(c);
+    }
+
+    /* Evaluate each group with its own GroupLogic */
+    const groupResults = [...groupMap.values()].map((groupConds) => {
+      const groupLogic = String(groupConds[0].GroupLogic ?? "AND");
+      const results    = groupConds.map((c) => this.evaluateSingle(c, data));
+      return groupLogic === "OR" ? results.some(Boolean) : results.every(Boolean);
+    });
+
+    /* Combine group results with the rule-level logic */
+    return logic === "OR" ? groupResults.some(Boolean) : groupResults.every(Boolean);
   }
 
   /**
@@ -329,19 +348,47 @@ export class WorkflowEngineService {
   private async enrichTransData(orgUID: number, transData: Record<string, any>): Promise<Record<string, any>> {
     const enriched: Record<string, any> = { ...transData };
 
+    /* Map passed keys to template token names upfront */
+    if (enriched.UniqueNumber !== undefined) enriched.InvoiceNo   = enriched.UniqueNumber;
+    if (enriched.TransDate    !== undefined) enriched.InvoiceDate = enriched.TransDate;
+    if (enriched.NetAmount    !== undefined) enriched.GrandTotal  = enriched.NetAmount;
+
     try {
       if (transData.TransUID) {
         const row = await this.db.read(`${TRANS} as t`)
-          .select("c.Name as CustomerName", "c.EmailAddress as CustomerEmail", "o.Name as OrgName")
+          .select(
+            "c.Name as CustomerName",
+            "c.EmailAddress as CustomerEmail",
+            "c.MobileNumber as CustomerMobile",
+            "o.Name as OrgName",
+            "o.EmailAddress as OrgEmail",
+            "o.MobileNumber as OrgContact",
+            "t.UniqueNumber as InvoiceNo",
+            "t.TransDate as InvoiceDate",
+            "t.SubTotal",
+            "t.TaxAmount",
+            "t.NetAmount as GrandTotal",
+            this.db.read.raw("TRIM(CONCAT(COALESCE(u.FirstName, ''), ' ', COALESCE(u.LastName, ''))) AS SalesmanName"),
+          )
           .leftJoin(`${CUSTOMERS} as c`, "c.CustomerUID", "t.PartyUID")
           .leftJoin(`${ORGS} as o`, "o.OrgUID", "t.OrgUID")
+          .leftJoin(`${USERS} as u`, "u.UserUID", "t.CreatedBy")
           .where({ "t.TransUID": transData.TransUID, "t.OrgUID": orgUID })
           .first<Row | undefined>();
 
         if (row) {
-          enriched.CustomerName  = row.CustomerName  ?? enriched.CustomerName  ?? "";
-          enriched.CustomerEmail = row.CustomerEmail ?? enriched.CustomerEmail ?? "";
-          enriched.OrgName       = row.OrgName       ?? enriched.OrgName       ?? "";
+          enriched.CustomerName   = row.CustomerName   ?? enriched.CustomerName  ?? "";
+          enriched.CustomerEmail  = row.CustomerEmail  ?? enriched.CustomerEmail ?? "";
+          enriched.CustomerMobile = row.CustomerMobile ?? "";
+          enriched.OrgName        = row.OrgName        ?? enriched.OrgName       ?? "";
+          enriched.OrgEmail       = row.OrgEmail       ?? "";
+          enriched.OrgContact     = row.OrgContact     ?? "";
+          enriched.InvoiceNo      = row.InvoiceNo      ?? enriched.InvoiceNo     ?? "";
+          enriched.InvoiceDate    = row.InvoiceDate    ?? enriched.InvoiceDate   ?? "";
+          enriched.SubTotal       = row.SubTotal       ?? "";
+          enriched.TaxAmount      = row.TaxAmount      ?? "";
+          enriched.GrandTotal     = row.GrandTotal     ?? enriched.GrandTotal    ?? "";
+          enriched.SalesmanName   = row.SalesmanName   ?? "";
         }
       }
     } catch (err) {

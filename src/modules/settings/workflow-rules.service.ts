@@ -86,12 +86,22 @@ export class WorkflowRulesService {
 
     if (!rawActions.length) throw new CiValidationError("At least one action is required.");
 
-    const conditionRows = rawConditions.map((c: any, i: number) => ({
-      FieldName:  String(c.FieldName  || ""),
-      Operator:   String(c.Operator   || ""),
-      FieldValue: String(c.FieldValue || ""),
-      SortOrder:  i,
-    }));
+    /* Track per-group SortOrder so conditions within a group are ordered correctly */
+    const groupCounters = new Map<number, number>();
+    const conditionRows = rawConditions.map((c: any) => {
+      const groupUID   = Number(c.GroupUID) > 0 ? Number(c.GroupUID) : 1;
+      const groupLogic = c.GroupLogic === "OR" ? "OR" : "AND";
+      const sortOrder  = groupCounters.get(groupUID) ?? 0;
+      groupCounters.set(groupUID, sortOrder + 1);
+      return {
+        FieldName:  String(c.FieldName  || ""),
+        Operator:   String(c.Operator   || ""),
+        FieldValue: String(c.FieldValue || ""),
+        SortOrder:  sortOrder,
+        GroupUID:   groupUID,
+        GroupLogic: groupLogic,
+      };
+    });
 
     const validColors = new Set(["navy", "green", "purple", "crimson", "slate"]);
 

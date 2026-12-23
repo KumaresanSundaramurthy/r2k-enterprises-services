@@ -58,7 +58,6 @@ export class VendorGroupsService {
   // searchVendors — group form typeahead: { id, text } where text is "Name (Area)".
   async searchVendors(dto: SearchVendorsDto) {
     const term = (dto.term ?? "").trim();
-    if (!term) return { Lists: [] };
     const rows = await this.groups.searchForGroup(dto.orgId, term, dto.groupUID, dto.langCode);
     return { Lists: rows.map((vendor) => ({ id: vendor.VendorUID, text: vendor.Area ? `${vendor.Name} (${vendor.Area})` : vendor.Name })) };
   }

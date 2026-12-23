@@ -10,6 +10,7 @@ import { AuthTokenService } from "../services/auth-token.service";
 import { LoginService } from "../services/login.service";
 import { SessionService } from "../services/session.service";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { getRequestMeta } from "../utils/device-info";
 import { clearSessionCookie, readSessionToken, setSessionCookie } from "../utils/session-cookie";
 
@@ -20,7 +21,8 @@ export class AuthController {
     private readonly loginService: LoginService,
     private readonly sessionService: SessionService,
     private readonly tokens: AuthTokenService,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly upstash: UpstashService
   ) {}
 
   @Get("login/config")
@@ -135,17 +137,17 @@ export class AuthController {
     const { sessionKey, permsDirtyAt } = body;
     if (!sessionKey) return { ok: false };
 
-    const session = await this.redis.get<ErpSessionPayload>(sessionKey);
+    const session = await this.upstash.get<ErpSessionPayload>(sessionKey);
     if (!session?.User) return { ok: false };
 
-    const remainingTtl = await this.redis.ttl(sessionKey);
+    const remainingTtl = await this.upstash.ttl(sessionKey);
     await this.sessionService.refreshSession({ key: sessionKey, token: "", data: session });
 
     /* Stamp PermsSeenAt on the freshly-rebuilt session so the browser's ping stops showing the banner. */
-    const rebuilt = await this.redis.get<ErpSessionPayload>(sessionKey);
+    const rebuilt = await this.upstash.get<ErpSessionPayload>(sessionKey);
     if (rebuilt) {
       rebuilt.User.PermsSeenAt = permsDirtyAt;
-      await this.redis.set(sessionKey, rebuilt, remainingTtl > 0 ? remainingTtl : this.tokens.sessionTtlSeconds);
+      await this.upstash.set(sessionKey, rebuilt, remainingTtl > 0 ? remainingTtl : this.tokens.sessionTtlSeconds);
     }
 
     return { ok: true };

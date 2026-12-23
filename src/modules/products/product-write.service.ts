@@ -431,6 +431,8 @@ export class ProductWriteService {
       IsComposite: 0,
       IsBrandApplicable: flag(form, "IsBrandApplicable"),
       IsSerialTracked: flag(form, "IsSerialTracked"),
+      IsImport: postInt(form, "IsImport") || 0,
+      ImportJobUID: postInt(form, "ImportJobUID") || null,
       UpdatedBy: ctx.userUID,
     };
     if (org.EnableStorage === 1) row.StorageUID = postValue(form, "StorageUID");

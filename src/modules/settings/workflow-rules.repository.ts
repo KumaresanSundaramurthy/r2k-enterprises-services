@@ -55,8 +55,9 @@ export class WorkflowRulesRepository extends BaseRepository {
 
   async findConditions(ruleUID: number): Promise<Row[]> {
     return this.read(WFC)
-      .select("ConditionUID", "FieldName", "Operator", "FieldValue", "SortOrder")
+      .select("ConditionUID", "FieldName", "Operator", "FieldValue", "SortOrder", "GroupUID", "GroupLogic")
       .where({ WorkflowRuleUID: ruleUID })
+      .orderBy("GroupUID", "asc")
       .orderBy("SortOrder", "asc");
   }
 
