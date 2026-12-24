@@ -28,9 +28,12 @@ export class RedisService implements OnModuleDestroy {
     await this.client.quit().catch(() => undefined);
   }
 
-  /* "" for production (clean keys, no env segment), "S" for dev/staging — mirrors CI3's envFlag(). */
+  /* "" for production (clean keys, no env segment), "S" for dev/staging — mirrors CI3's envFlag().
+     VERCEL_ENV is checked first: Vercel sets it automatically to "production"|"preview"|"development"
+     and it cannot be misconfigured. CI_ENV is the fallback for Render and local dev. */
   private envFlag(): string {
-    return (process.env.NODE_ENV || "production") === "production" ? "" : "S";
+    const env = process.env.VERCEL_ENV || process.env.CI_ENV || "production";
+    return env === "production" ? "" : "S";
   }
 
   envKey(key: string): string {
