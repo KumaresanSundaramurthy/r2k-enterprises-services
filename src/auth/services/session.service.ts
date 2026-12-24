@@ -198,26 +198,14 @@ export class SessionService {
       { key: "userinfo",    value: userInfo },
     ];
     // allSettled so a single Redis failure does not block the remaining writes or fail login.
-    const resolvedKeys = entries.map(({ key }) => this.redis.userKey(key, userUID, orgToken));
     const results = await Promise.allSettled(
-      entries.map(({ key, value }, i) => this.upstash.set(resolvedKeys[i], value, ttl))
+      entries.map(({ key, value }) => this.upstash.set(this.redis.userKey(key, userUID, orgToken), value, ttl))
     );
-
-    const ctx: Record<string, string> = {
-      NODE_ENV:    process.env.NODE_ENV  ?? "unknown",
-      CI_ENV:      process.env.CI_ENV    ?? "not set",
-      orgToken,
-      userUID:     String(userUID),
-    };
     results.forEach((r, i) => {
-      const label = entries[i].key;
-      ctx[`${label} key`]    = resolvedKeys[i];
-      ctx[`${label} stored`] = r.status === "fulfilled" ? "OK" : `FAIL: ${(r.reason as Error).message}`;
       if (r.status === "rejected") {
-        this.logger.error(`writeUserCaches "${label}" failed for uid=${userUID}: ${(r.reason as Error).message}`);
+        this.logger.error(`writeUserCaches "${entries[i].key}" failed for uid=${userUID}: ${(r.reason as Error).message}`);
       }
     });
-    TelegramNotifier.alert("SessionService::writeUserCaches — debug", ctx);
   }
 
   // Port of Login_model::formatJWTPayload. Menus, sub-menus and modules are cached separately, not in the payload.

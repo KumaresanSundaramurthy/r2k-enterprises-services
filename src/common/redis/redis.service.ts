@@ -30,7 +30,7 @@ export class RedisService implements OnModuleDestroy {
 
   /* "" for production (clean keys, no env segment), "S" for dev/staging — mirrors CI3's envFlag(). */
   private envFlag(): string {
-    return (process.env.CI_ENV || "production") === "production" ? "" : "S";
+    return (process.env.NODE_ENV || "production") === "production" ? "" : "S";
   }
 
   envKey(key: string): string {
