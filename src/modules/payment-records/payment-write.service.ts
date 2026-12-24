@@ -192,6 +192,15 @@ export class PaymentWriteService {
       });
     }
 
+    if (partyType === "C" && partyUID > 0) {
+      try {
+        await this.customerBalance.recalcAndSync(orgUID, partyUID, userUID);
+        await this.customerCache.refresh(orgUID, (await this.orgSettings.get(orgUID)).OrgToken, partyUID);
+      } catch (err) {
+        this.logger.warn(`Customer balance refresh for payment ${created.paymentUID} failed: ${(err as Error).message}`);
+      }
+    }
+
     await this.audit.log(ctx, {
       action: "ADD_PAYMENT",
       entityType: "Payment",

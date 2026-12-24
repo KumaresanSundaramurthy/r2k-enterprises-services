@@ -1,19 +1,20 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { randomUUID } from "crypto";
 import { Knex } from "knex";
-import { phpRound } from "../../common/utils/php-compat";
+import { phpRound, todayDate } from "../../common/utils/php-compat";
 import { AMOUNT_DECIMALS } from "../../core/constants";
 import { WriteContext } from "../../core/request/write-context";
 import { CiValidationError } from "../../core/response/ci-response";
 import { postInt, postJsonArray, postString, postValue } from "../../core/utils/form-values";
 import { AuditLogService } from "../../libraries/audit-log/audit-log.service";
+import { WorkflowEngineService } from "../settings/workflow-engine.service";
 import { EntryPaymentsService } from "../expense-income/entry-payments.service";
 import { PaymentRecordsRepository } from "../payment-records/payment-records.repository";
 import { CustomerNotesService } from "../transactions/customer-notes.service";
 import { DocumentEffectsService, PartyLedgerEntry } from "../transactions/document-effects.service";
 import { DocumentPaymentsService } from "../transactions/document-payments.service";
 import { UploadedFile } from "../transactions/transaction-attachments.service";
-import { SaveInput, TransactionEngineService } from "../transactions/transaction-engine.service";
+import { addDays, SaveInput, TransactionEngineService } from "../transactions/transaction-engine.service";
 import { Form, TransAmounts } from "../transactions/transaction-form";
 import { DELIVERY_CHALLAN, INVOICE, PROFORMA_INVOICE, QUOTATION, SALES_ORDER } from "../transactions/transaction-kinds";
 import { TransactionSerialsService } from "../transactions/transaction-serials.service";
@@ -40,6 +41,8 @@ interface InvoicePaid {
  */
 @Injectable()
 export class InvoicesService {
+  private readonly logger = new Logger(InvoicesService.name);
+
   constructor(
     private readonly engine: TransactionEngineService,
     private readonly effects: DocumentEffectsService,
@@ -50,7 +53,8 @@ export class InvoicesService {
     private readonly sales: SalesRepository,
     private readonly paymentLookups: PaymentRecordsRepository,
     private readonly paymentFiles: EntryPaymentsService,
-    private readonly audit: AuditLogService
+    private readonly audit: AuditLogService,
+    private readonly workflowEngine: WorkflowEngineService
   ) {}
 
   // index — list page data, payment types / bank accounts; the Credit Notes tab's first page when it is the initial tab
@@ -115,9 +119,12 @@ export class InvoicesService {
       source(PROFORMA_INVOICE, from.proForma),
       source(DELIVERY_CHALLAN, from.challan),
     ]);
+    const dueDays = Number(basics.InvoiceDueDays) >= 1 ? Number(basics.InvoiceDueDays) : 7;
     return {
       ...basics,
       ...lookups,
+      DefaultDueDays: dueDays,
+      DefaultDueDate: addDays(todayDate(), dueDays),
       FromSalesOrderUID: from.salesOrder,
       SalesOrderData: so,
       SalesOrderItems: soItems,
@@ -158,6 +165,24 @@ export class InvoicesService {
     }
     await this.afterPayment(ctx, result, payFiles, saved.transUID);
     if (!saved.isDraft) await this.effects.recalcCustomer(ctx, customerUID);
+    if (!saved.isDraft) {
+      /* setImmediate defers the queue push to after the HTTP response is flushed */
+      const _orgUID      = ctx.orgUID;
+      const _transUID    = saved.transUID;
+      const _uniqueNum   = saved.uniqueNumber ?? "";
+      const _customerUID = customerUID;
+      const _netAmount   = saved.amounts.netAmount;
+      const _transDate   = postString(form, "TransDate") ?? "";
+      setImmediate(() => {
+        this.workflowEngine.enqueue(_orgUID, "invoice", "created", {
+          TransUID:     _transUID,
+          UniqueNumber: _uniqueNum,
+          CustomerUID:  _customerUID,
+          NetAmount:    _netAmount,
+          TransDate:    _transDate,
+        }).catch((err) => this.logger.warn(`Workflow enqueue failed: ${(err as Error).message}`));
+      });
+    }
     return { Message: "Invoice created successfully.", TransUID: saved.transUID, Token: saved.token };
   }
 

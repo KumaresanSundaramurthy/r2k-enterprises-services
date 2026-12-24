@@ -1,5 +1,6 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { phpDate, phpRound, smartDecimal } from "../../common/utils/php-compat";
 import { CiValidationError } from "../../core/response/ci-response";
 import { AssistantContext, AssistantRepository, SnapshotDates } from "./assistant.repository";
@@ -20,7 +21,8 @@ export class AssistantService {
   constructor(
     private readonly repo: AssistantRepository,
     private readonly gemini: GeminiClient,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly upstash: UpstashService
   ) {}
 
   // chat — answers one question from a live business snapshot; at most 30 answered questions per login session
@@ -116,7 +118,7 @@ export class AssistantService {
   private async counterOf(caller: ChatCaller): Promise<{ key: string; ttl: number }> {
     const fallbackTtl = Number(process.env.LOGIN_EXPIRE_SECS) || FALLBACK_TTL_SECS;
     if (caller.sessionKey) {
-      const sessionTtl = await this.redis.ttl(caller.sessionKey).catch(() => -1);
+      const sessionTtl = await this.upstash.ttl(caller.sessionKey).catch(() => -1);
       return { key: `${caller.sessionKey}_AiCalls`, ttl: sessionTtl > 0 ? sessionTtl : fallbackTtl };
     }
     return { key: this.redis.envKey(`AiCalls_${caller.orgUID}_${caller.userUID}`), ttl: fallbackTtl };
@@ -124,7 +126,7 @@ export class AssistantService {
 
   private async callsUsed(key: string): Promise<number> {
     try {
-      return Number(await this.redis.get<number>(key)) || 0;
+      return Number(await this.upstash.get<number>(key)) || 0;
     } catch (err) {
       this.logger.warn(`AI call count unavailable: ${(err as Error).message}`);
       return 0;
@@ -133,7 +135,7 @@ export class AssistantService {
 
   private async countCall(counter: { key: string; ttl: number }, calls: number): Promise<void> {
     try {
-      await this.redis.set(counter.key, calls, counter.ttl);
+      await this.upstash.set(counter.key, calls, counter.ttl);
     } catch (err) {
       this.logger.warn(`AI call count not saved: ${(err as Error).message}`);
     }

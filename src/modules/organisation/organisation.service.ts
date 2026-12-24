@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { resolveCdnUrl } from "../../common/utils/php-compat";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { OrganisationRepository, Row } from "./organisation.repository";
 
 // Read side of the CI3 Organisation controller (Settings → Organisation page).
@@ -8,7 +9,8 @@ import { OrganisationRepository, Row } from "./organisation.repository";
 export class OrganisationService {
   constructor(
     private readonly repo: OrganisationRepository,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly upstash: UpstashService
   ) {}
 
   // index — what the CI3 page renders: the organisation (EditOrgData), its billing address and shipping addresses
@@ -43,10 +45,10 @@ export class OrganisationService {
   async getDispatchAddresses(orgUID: number): Promise<Row[]> {
     const orgToken = await this.repo.orgToken(orgUID);
     const key = orgToken ? this.redis.orgKey("org-dispatch-addresses-shipping", orgToken) : `org-dispatch-addresses-shipping-${orgUID}`;
-    const cached = await this.redis.get<Row[]>(key);
+    const cached = await this.upstash.get<Row[]>(key);
     if (cached) return cached;
     const addresses = await this.repo.dispatchAddresses(orgUID);
-    await this.redis.set(key, addresses, Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
+    await this.upstash.set(key, addresses, Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
     return addresses;
   }
 

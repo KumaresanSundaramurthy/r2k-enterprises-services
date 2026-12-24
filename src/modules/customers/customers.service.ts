@@ -32,8 +32,6 @@ export class CustomersService {
   // searchCustomers — Select2 typeahead: { id, text } where text is "Name (Area)".
   async searchForDropdown(dto: SearchCustomersDto) {
     const term = (dto.term ?? "").trim();
-    if (!term) return { Lists: [] };
-
     const [matches, inOtherGroups] = await Promise.all([
       this.customers.searchByTerm(dto.orgId, term, dto.langCode),
       this.customers.findCustomerUIDsInOtherGroups(dto.orgId, dto.groupUID),

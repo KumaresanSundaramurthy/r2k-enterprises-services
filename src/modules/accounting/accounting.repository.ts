@@ -287,9 +287,9 @@ export class AccountingRepository extends BaseRepository {
   }
 
   // bulkUpdateReconStatus — only the organisation's entries on its bank / cash ledgers
-  async setReconciled(orgUID: number, entryUIDs: number[], reconciled: 0 | 1): Promise<number> {
+  async setReconciled(orgUID: number, entryUIDs: number[], reconciled: 0 | 1, trx?: Knex.Transaction): Promise<number> {
     if (entryUIDs.length === 0) return 0;
-    return this.writer()(JE)
+    return this.writer(trx)(JE)
       .where({ OrgUID: orgUID, IsDeleted: 0 })
       .whereIn("EntryUID", entryUIDs)
       .whereIn("LedgerUID", this.read(COA).select("LedgerUID").where({ OrgUID: orgUID }).whereIn("LedgerType", ["Bank", "Cash"]))

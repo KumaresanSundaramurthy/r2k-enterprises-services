@@ -53,6 +53,7 @@ export class TransactionSettingsFormDto extends OrgUserContextDto {
   @ApiPropertyOptional() @Allow() ShowTransactionStats?: string | number;
   @ApiPropertyOptional({ enum: [0, 3, 5, 7, 10, 14, 21, 30] }) @Allow() DCDefaultReturnDays?: string | number;
   @ApiPropertyOptional({ description: "1–365 (default 7)" }) @Allow() QuotValidityDays?: string | number;
+  @ApiPropertyOptional({ description: "1–365 (default 30)" }) @Allow() InvoiceDueDays?: string | number;
   @ApiPropertyOptional({ enum: ["ratio", "average"] }) @Allow() ComboPriceDistribution?: string;
   @ApiPropertyOptional({ enum: ["warn", "strict"] }) @Allow() BelowPurchasePriceAction?: string;
   @ApiPropertyOptional({ enum: ["regular", "without_tax"] }) @Allow() DefaultTransactionType?: string;
@@ -110,6 +111,8 @@ export class MessageTemplateFormDto extends OrgUserContextDto {
   @ApiProperty({ enum: ["Email", "WhatsApp", "SMS"] }) @Allow() Channel?: string;
   @ApiPropertyOptional() @Allow() Subject?: string;
   @ApiProperty({ description: "Text with {{TOKENS}}" }) @Allow() Body?: string;
+  @ApiPropertyOptional({ enum: ["Plain", "Themed"], default: "Plain" }) @Allow() BodyStyle?: string;
+  @ApiPropertyOptional({ description: "Theme key: navy | green | purple | crimson | slate", default: "navy" }) @Allow() ThemeColor?: string;
 }
 
 // ── Thermal print ───────────────────────────────────────────────────────────
@@ -158,6 +161,32 @@ export class PrefixFormDto extends OrgUserContextDto {
   @ApiPropertyOptional() @Allow() companyShortName?: string;
   @ApiPropertyOptional({ description: "JSON" }) @Allow() componentConfig?: string;
   @ApiPropertyOptional() @Allow() isDefault?: string | number;
+}
+
+// ── Workflow rules ──────────────────────────────────────────────────────────
+
+export class WorkflowRuleQueryDto extends OrgContextDto {
+  @ApiPropertyOptional({ type: Number, description: "Omit to list all; set to fetch a single rule" }) @Allow() uid?: string | number;
+}
+
+export class WorkflowRuleFormDto extends OrgUserContextDto {
+  @ApiPropertyOptional({ description: "0 / empty = create" }) @Allow() WorkflowRuleUID?: string | number;
+  @ApiProperty() @Allow() RuleName!: string;
+  @ApiPropertyOptional() @Allow() Description?: string;
+  @ApiProperty() @Allow() ModuleName!: string;
+  @ApiProperty() @Allow() TriggerEvent!: string;
+  @ApiPropertyOptional({ enum: ["AND", "OR"], default: "AND" }) @Allow() ConditionLogic?: string;
+  @ApiPropertyOptional({ description: "Array of {FieldName, Operator, FieldValue}" }) @Allow() Conditions?: any[];
+  @ApiProperty({ description: "Array of {ActionType, ActionConfig}" }) @Allow() Actions!: any[];
+}
+
+export class WorkflowRuleIdDto extends OrgUserContextDto {
+  @ApiProperty({ type: Number }) @Allow() uid!: string | number;
+}
+
+export class WorkflowRuleToggleDto extends OrgUserContextDto {
+  @ApiProperty({ type: Number }) @Allow() uid!: string | number;
+  @ApiProperty({ type: Number, description: "1 = active, 0 = inactive" }) @Allow() IsActive!: string | number;
 }
 
 // ── Additional charges ──────────────────────────────────────────────────────

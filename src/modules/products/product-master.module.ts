@@ -38,6 +38,6 @@ import { ProductsRepository } from "./products.repository";
     PriceListsService,
     ProductProfileService,
   ],
-  exports: [ProductsRepository, ProductCacheService],
+  exports: [ProductsRepository, ProductCacheService, ProductWriteService],
 })
 export class ProductMasterModule {}

@@ -7,6 +7,7 @@ import { CiValidationError } from "../../core/response/ci-response";
 import { hashPassword, nowDateTime, toInt } from "../../common/utils/php-compat";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { BillingService } from "../../modules/billing/billing.service";
 import { MailService } from "../../common/mail/mail.service";
 import { RolesRepository } from "../../modules/roles/roles.repository";
@@ -61,7 +62,8 @@ export class SignupService {
     private readonly mail: MailService,
     private readonly subscriptions: SubscriptionCheckService,
     private readonly rolesRepo: RolesRepository,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly upstash: UpstashService
   ) {}
 
   async doSignup(form: Form, meta: RequestMeta): Promise<LoginResult & { Message: string; IsPaidPlan: boolean; checkoutUrl?: string }> {
@@ -88,7 +90,7 @@ export class SignupService {
       const token    = randomBytes(16).toString("hex");
       const redisKey = `sub_pay_${registered.orgUID}_${token}`;
       const ttl      = Math.max(300, session.expiresIn ?? 7200);
-      await this.redis.set(
+      await this.upstash.set(
         redisKey,
         { org_uid: registered.orgUID, sector_plan_uid: registered.sectorPlanUID, flow: "signup", back_url: "subscribe" },
         ttl
@@ -295,11 +297,10 @@ export class SignupService {
 
       const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan, userUID);
       await this.rolesRepo.seedRoleModuleActions(trx, roleUID, orgUID);
+      await this.seedMenusFromSector(trx, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
+      await this.seedTabsForOrg(trx, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
       return { orgUID, userUID, roleUID, subscription };
     });
-
-    await this.seedMenusFromSector(erpKnexWrite, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
-    await this.seedTabsForOrg(erpKnexWrite, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
 
     await this.runSignupSeed(orgUID, userUID, shortCode).catch((err) => {
       this.logger.error(`runSignupSeed threw unexpectedly: ${(err as Error).message}`);
@@ -671,21 +672,12 @@ export class SignupService {
 
       const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan, userUID);
       await this.rolesRepo.seedRoleModuleActions(trx, roleUID, orgUID);
+      await this.seedMenusFromSector(trx, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
+      await this.seedTabsForOrg(trx, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
       return { orgUID, userUID, roleUID, subscription };
     });
 
     const { orgUID, userUID, roleUID, subscription } = result;
-
-    /* Seed menus outside the transaction — each INSERT is a TiDB round-trip (~150 ms); keeping them
-       inside the transaction held the connection for 10–20 s and caused CI3's 15 s proxy to time out.
-       Errors here must NOT propagate: the org + user are already committed and re-throwing would show
-       a failure to the user even though their account exists. Alert via Telegram for manual re-seed. */
-    await this.seedMenusFromSector(erpKnexWrite, orgUID, sectorUID, seedPlanUID, roleUID, userUID).catch((err: Error) => {
-      TelegramNotifier.error("SignupService::seedMenusFromSector — menu seeding failed; org created but has no menus", err, { OrgUID: orgUID, SectorUID: sectorUID });
-    });
-    await this.seedTabsForOrg(erpKnexWrite, orgUID, sectorUID, seedPlanUID, roleUID, userUID).catch((err: Error) => {
-      TelegramNotifier.error("SignupService::seedTabsForOrg — tab seeding failed", err, { OrgUID: orgUID, SectorUID: sectorUID });
-    });
 
     // Free plan: payment + invoice now, then FirstPaidOn
     if (!subscription.isPaid && subscription.orderUID > 0) {
@@ -762,10 +754,8 @@ export class SignupService {
     return { isPaid, orderUID };
   }
 
-  /* Seed SectorTabsTbl (plan gate) + RoleTabsTbl (role gate) for the Super Admin role.
-     Runs after seedMenusFromSector, outside the transaction for the same timeout reason. */
-  private async seedTabsForOrg(knex: Knex, orgUID: number, sectorUID: number, planUID: number, roleUID: number, userUID: number): Promise<void> {
-    // Build allowed set from plan (empty = trial / unconfigured = all allowed)
+  /* Seed SectorTabsTbl (plan gate) + RoleTabsTbl (role gate) for the Super Admin role. */
+  private async seedTabsForOrg(trx: Knex.Transaction | Knex, orgUID: number, sectorUID: number, planUID: number, roleUID: number, userUID: number): Promise<void> {
     const allowed = new Set<number>();
     if (planUID > 0) {
       const rows = await erpKnexRead("Billing.SectorPlanModulesTbl")
@@ -775,29 +765,20 @@ export class SignupService {
     }
     const isAllowed = (moduleUID: number) => allowed.size === 0 || allowed.has(moduleUID);
 
-    // All tab rows across all parent pages
-    const tabs = (await erpKnexRead("Modules.ModuleTbl")
-      .whereNotNull("ParentModuleUID")
-      .select("ModuleUID")) as Row[];
-
+    const tabs = (await erpKnexRead("Modules.ModuleTbl").whereNotNull("ParentModuleUID").select("ModuleUID")) as Row[];
     if (tabs.length === 0) return;
 
-    for (const tab of tabs) {
-      const moduleUID = toInt(tab.ModuleUID);
-      const active = isAllowed(moduleUID) ? 1 : 0;
+    // Layer 1 — plan gate (batch)
+    await trx("Modules.SectorTabsTbl")
+      .insert(tabs.map((tab) => ({ OrgUID: orgUID, ModuleUID: toInt(tab.ModuleUID), IsActive: isAllowed(toInt(tab.ModuleUID)) ? 1 : 0, CreatedBy: userUID, UpdatedBy: userUID })))
+      .onConflict(["OrgUID", "ModuleUID"])
+      .ignore();
 
-      // Layer 1 — plan gate
-      await knex("Modules.SectorTabsTbl")
-        .insert({ OrgUID: orgUID, ModuleUID: moduleUID, IsActive: active, CreatedBy: userUID, UpdatedBy: userUID })
-        .onConflict(["OrgUID", "ModuleUID"])
-        .ignore();
-
-      // Layer 2 — role gate (Super Admin, CanView=1 always)
-      await knex("UserRole.RoleTabsTbl")
-        .insert({ RoleUID: roleUID, OrgUID: orgUID, ModuleUID: moduleUID, CanView: 1, CreatedBy: userUID, UpdatedBy: userUID })
-        .onConflict(["RoleUID", "ModuleUID"])
-        .ignore();
-    }
+    // Layer 2 — role gate (batch, Super Admin CanView=1 always)
+    await trx("UserRole.RoleTabsTbl")
+      .insert(tabs.map((tab) => ({ RoleUID: roleUID, OrgUID: orgUID, ModuleUID: toInt(tab.ModuleUID), CanView: 1, CreatedBy: userUID, UpdatedBy: userUID })))
+      .onConflict(["RoleUID", "ModuleUID"])
+      .ignore();
   }
 
   // Signup_model::_seedMenusFromSector — the sector's menus copied to the org; the plan's modules decide which are active
@@ -907,20 +888,21 @@ export class SignupService {
       subRows.push({ subMenuUID: toInt(id), roleMainMenuUID: roleMainMenuMap.get(mainMenuUID) ?? 0, isActive });
     }
 
-    sort = 1;
-    for (const sub of subRows) {
-      await trx("UserRole.RoleSubMenusTbl").insert({
-        RoleUID: roleUID,
-        OrgUID: orgUID,
-        RoleMainMenuUID: sub.roleMainMenuUID,
-        SubMenuUID: sub.subMenuUID,
-        Sorting: sort++,
-        CanView: 1,
-        IsActive: sub.isActive,
-        IsDeleted: 0,
-        CreatedBy: userUID,
-        UpdatedBy: userUID,
-      });
+    if (subRows.length > 0) {
+      await trx("UserRole.RoleSubMenusTbl").insert(
+        subRows.map((sub, i) => ({
+          RoleUID: roleUID,
+          OrgUID: orgUID,
+          RoleMainMenuUID: sub.roleMainMenuUID,
+          SubMenuUID: sub.subMenuUID,
+          Sorting: i + 1,
+          CanView: 1,
+          IsActive: sub.isActive,
+          IsDeleted: 0,
+          CreatedBy: userUID,
+          UpdatedBy: userUID,
+        }))
+      );
     }
   }
 

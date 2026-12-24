@@ -8,6 +8,7 @@ import { ciSuccess, CiValidationError } from "../../core/response/ci-response";
 import { toInt } from "../../common/utils/php-compat";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { SessionService } from "../services/session.service";
 import { RazorpaySubscriptionService } from "../services/razorpay-subscription.service";
 import { SubscriptionBillingService } from "../services/subscription-billing.service";
@@ -75,6 +76,7 @@ class ConfirmOrderPaymentDto {
 export class SubscriptionController {
   constructor(
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly session: SessionService,
     private readonly billingOps: SubscriptionBillingService,
     private readonly billingPlan: BillingPlanService,
@@ -608,7 +610,7 @@ export class SubscriptionController {
   private async _loadSession(req: Request): Promise<{ session: ErpSessionPayload; sessionKey: string }> {
     const claims = (req as Request & { jwtClaims?: { key?: string } }).jwtClaims;
     const sessionKey = claims?.key ?? "";
-    const session = sessionKey ? await this.redis.get<ErpSessionPayload>(sessionKey) : null;
+    const session = sessionKey ? await this.upstash.get<ErpSessionPayload>(sessionKey) : null;
     if (!session) throw new Error("Session not found.");
     return { session, sessionKey };
   }
@@ -619,7 +621,7 @@ export class SubscriptionController {
       session.Subscription.SectorPlanUID = newSectorPlanUID;
       if (endDate) session.Subscription.EndDate = endDate;
       session.Subscription.Status = "Active";
-      await this.redis.set(sessionKey, session, loginExpiry);
+      await this.upstash.set(sessionKey, session, loginExpiry);
 
       const sessionCtx: ErpSessionContext = { key: sessionKey, token: "", data: session };
       await this.session.refreshSession(sessionCtx);
@@ -647,6 +649,6 @@ export class SubscriptionController {
         this.redis.orgKey(`role-module-actions-${rUID}`, orgToken),
       );
     }
-    await this.redis.del(...keys);
+    await this.upstash.del(...keys);
   }
 }

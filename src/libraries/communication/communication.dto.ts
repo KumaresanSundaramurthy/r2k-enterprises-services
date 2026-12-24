@@ -11,4 +11,6 @@ export class CommunicationDto extends OrgUserContextDto {
   @ApiPropertyOptional({ description: "Sent by the CI3 form; not used (as in CI3)" }) @Allow() RecipientType?: string;
   @ApiPropertyOptional({ description: "Sent by the CI3 form; not used (as in CI3)" }) @Allow() ModuleUID?: string | number;
   @ApiPropertyOptional({ description: "Sent by the CI3 form; not used (as in CI3)" }) @Allow() RecordUID?: string | number;
+  @ApiPropertyOptional({ enum: ["Plain", "Themed"], default: "Plain" }) @Allow() BodyStyle?: string;
+  @ApiPropertyOptional({ description: "Theme key: navy | green | purple | crimson | slate" }) @Allow() ThemeColor?: string;
 }

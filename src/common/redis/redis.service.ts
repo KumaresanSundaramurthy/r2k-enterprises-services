@@ -82,6 +82,24 @@ export class RedisService implements OnModuleDestroy {
     await this.run(() => this.client.del(...keys));
   }
 
+  async sadd(key: string, ...members: string[]): Promise<void> {
+    if (members.length === 0) return;
+    await this.run(() => this.client.sadd(key, ...members));
+  }
+
+  async srem(key: string, ...members: string[]): Promise<void> {
+    if (members.length === 0) return;
+    await this.run(() => this.client.srem(key, ...members));
+  }
+
+  async smembers(key: string): Promise<string[]> {
+    return this.run(() => this.client.smembers(key));
+  }
+
+  async expire(key: string, ttlSeconds: number): Promise<void> {
+    await this.run(() => this.client.expire(key, Math.floor(ttlSeconds)));
+  }
+
   private async run<T>(command: () => Promise<T>): Promise<T> {
     try {
       if (this.client.status === "wait") {

@@ -6,6 +6,7 @@ import { postIntList, postString } from "../../core/utils/form-values";
 import { CommunicationDto } from "../../libraries/communication/communication.dto";
 import { CommunicationService } from "../../libraries/communication/communication.service";
 import { CustomerFormDto } from "./dto/customer-form.dto";
+import { CustomerBulkImportDto } from "./dto/customer-import.dto";
 import {
   BillingAddressDto,
   CustomerBulkDeleteDto,
@@ -99,6 +100,13 @@ export class CustomersController {
   @ApiOperation({ summary: "Customer types (global list)" })
   async getCustomerTypes() {
     return ciSuccess(await this.customersService.getTypes());
+  }
+
+  @Post("bulk-import")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: "Bulk import customers from CSV rows (Data Import module)" })
+  async bulkImportCustomers(@Body() dto: CustomerBulkImportDto, @Req() req: Request) {
+    return ciSuccess(await this.customerWrite.bulkImport(dto, writeContext(dto, req)));
   }
 
   @Post("addCustomerData")
@@ -205,11 +213,13 @@ export class CustomersController {
   async sendCommunication(@Body() dto: CommunicationDto, @UploadedFiles() files: AttachFileFields) {
     return ciSuccess(
       await this.communication.send(dto.orgId, dto.userId, "Customer", {
-        commType: postString(dto, "CommType") ?? "",
-        message: postString(dto, "Message") ?? "",
-        subject: postString(dto, "Subject") ?? "",
-        uids: postIntList(dto, "UIDs"),
-        files: [...(files?.["Attachments[]"] ?? []), ...(files?.Attachments ?? [])],
+        commType:   postString(dto, "CommType")   ?? "",
+        message:    postString(dto, "Message")    ?? "",
+        subject:    postString(dto, "Subject")    ?? "",
+        uids:       postIntList(dto, "UIDs"),
+        files:      [...(files?.["Attachments[]"] ?? []), ...(files?.Attachments ?? [])],
+        bodyStyle:  postString(dto, "BodyStyle")  ?? "Plain",
+        themeColor: postString(dto, "ThemeColor") ?? "navy",
       })
     );
   }

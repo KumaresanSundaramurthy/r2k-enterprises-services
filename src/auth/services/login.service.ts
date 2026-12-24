@@ -10,6 +10,7 @@ import {
 } from "@nestjs/common";
 import { MailService } from "../../common/mail/mail.service";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import {
   hashPassword,
   isBcryptHash,
@@ -64,6 +65,7 @@ export class LoginService {
     private readonly userRepository: ErpUserRepository,
     private readonly securityRepository: SecurityRepository,
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly tokens: AuthTokenService,
     private readonly sessions: SessionService,
     private readonly subscriptions: SubscriptionCheckService,
@@ -117,7 +119,7 @@ export class LoginService {
   // Step 2 (or single-step with identifier + password).
   async login(input: { loginToken?: string; identifier?: string; password: string }, meta: RequestMeta): Promise<LoginResult> {
     const ipKey = this.redis.envKey(`login-fail-ip-${meta.ipAddress}`);
-    const ipFailures = toInt(await this.redis.get(ipKey));
+    const ipFailures = toInt(await this.upstash.get(ipKey));
     if (ipFailures >= MAX_FAILURES_PER_IP) {
       throw new HttpException(
         "Too many failed login attempts from your location. Please try again in 15 minutes.",
@@ -127,7 +129,7 @@ export class LoginService {
 
     const user = await this.findLoginUser(input);
     if (!user) {
-      await this.redis.set(ipKey, ipFailures + 1, IP_WINDOW_SECONDS);
+      await this.upstash.set(ipKey, ipFailures + 1, IP_WINDOW_SECONDS);
       throw new UnauthorizedException("Invalid username or password.");
     }
 
@@ -147,7 +149,7 @@ export class LoginService {
     const userUID = toInt(user.UserUID);
     if (!(await verifyPassword(input.password, user.UserPassword))) {
       await this.auditFailure(user.UserName, "Invalid credentials", meta);
-      await this.redis.set(ipKey, ipFailures + 1, IP_WINDOW_SECONDS);
+      await this.upstash.set(ipKey, ipFailures + 1, IP_WINDOW_SECONDS);
       const failures = await this.securityRepository.countRecentFailures(user.UserName).catch(() => 0);
       if (failures >= MAX_FAILURES_PER_ACCOUNT) {
         await this.userRepository.lock(userUID);
@@ -178,7 +180,7 @@ export class LoginService {
     }
 
     const result = await this.completeLogin(user, "WEB", user.UserName, meta);
-    await this.redis.del(ipKey);
+    await this.upstash.del(ipKey);
     return result;
   }
 
@@ -188,15 +190,15 @@ export class LoginService {
     const uid = claims.uid ?? 0;
 
     const cooldownKey = this.redis.envKey(`login-otp-cooldown-${uid}`);
-    if (await this.redis.get(cooldownKey)) {
+    if (await this.upstash.get(cooldownKey)) {
       throw new HttpException("Please wait 60 seconds before requesting another OTP.", HttpStatus.TOO_MANY_REQUESTS);
     }
 
     const otp = String(100000 + Math.floor(Math.random() * 900000));
     const otpKey = this.redis.envKey(`login-otp-${uid}`);
     await Promise.all([
-      this.redis.set(otpKey, otp, OTP_TTL_SECONDS),
-      this.redis.set(cooldownKey, "1", OTP_COOLDOWN_SECONDS),
+      this.upstash.set(otpKey, otp, OTP_TTL_SECONDS),
+      this.upstash.set(cooldownKey, "1", OTP_COOLDOWN_SECONDS),
     ]);
 
     const user = await this.userRepository.findLoginUserByUID(uid);
@@ -218,7 +220,7 @@ export class LoginService {
     const uid = claims.uid ?? 0;
 
     const otpKey = this.redis.envKey(`login-otp-${uid}`);
-    const stored = await this.redis.get(otpKey);
+    const stored = await this.upstash.get(otpKey);
     if (!stored) {
       throw new UnauthorizedException("OTP has expired. Please request a new one.");
     }
@@ -226,7 +228,7 @@ export class LoginService {
       throw new UnauthorizedException("Invalid OTP. Please check and try again.");
     }
 
-    await this.redis.del(otpKey);
+    await this.upstash.del(otpKey);
 
     const user = await this.userRepository.findLoginUserByUID(uid);
     if (!user) throw new NotFoundException("User not found.");

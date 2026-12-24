@@ -54,7 +54,12 @@ export class GeneralSettingsService {
     return {
       // TwoStepLogin is not in the session's GenSettings; without it the page would always show (and save) it off
       GenSettings: { ...(genSettings ?? {}), TwoStepLogin: Number(twoStep?.TwoStepLogin ?? 0) },
-      ProdSettings: prodSettings ?? {},
+      ProdSettings: prodSettings ?? {
+        DefaultProductTypeUID:  prodTypes[0]?.ProductTypeUID  ?? 1,
+        DefaultDiscountTypeUID: discTypes[0]?.DiscountTypeUID ?? 1,
+        DefaultProductTaxUID:   prodTaxes[0]?.ProductTaxUID   ?? 1,
+        DefaultTaxDetailUID:    taxDetails[1]?.TaxDetailsUID  ?? taxDetails[0]?.TaxDetailsUID ?? 2,
+      },
       TransSettings: transSettings,
       DiscTypeInfo: discTypes,
       ProdTypeInfo: prodTypes,
@@ -150,6 +155,7 @@ export class GeneralSettingsService {
       ShowProductDescription: postFlag(form, "ShowProductDescription"),
       DCDefaultReturnDays: oneOf(postInt(form, "DCDefaultReturnDays"), RETURN_DAYS, 7),
       QuotValidityDays: inRange(postInt(form, "QuotValidityDays"), 1, 365, 7),
+      InvoiceDueDays: inRange(postInt(form, "InvoiceDueDays"), 1, 365, 7),
       ShowTransactionStats: postFlag(form, "ShowTransactionStats"),
       ComboPriceDistribution: oneOf(postValue(form, "ComboPriceDistribution"), ["ratio", "average"], "ratio"),
       BelowPurchasePriceAction: oneOf(postValue(form, "BelowPurchasePriceAction"), ["warn", "strict"], "warn"),

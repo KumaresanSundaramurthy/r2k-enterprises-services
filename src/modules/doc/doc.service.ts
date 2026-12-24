@@ -35,7 +35,11 @@ export class DocService {
     const header = await this.reads.find(orgUID, Number(stub.TransUID), moduleUID);
     if (!header) throw new CiValidationError("Document not found. The link may be invalid or the document has been deleted.");
 
-    return { Stub: DocService.publicStub(stub), PrintHtml: await this.print.a4Html(orgUID, moduleUID, header) };
+    const printHtml = (await this.print.a4Html(orgUID, moduleUID, header))
+      .replace(/__COPY_LABEL__/g, "ORIGINAL FOR RECIPIENT")
+      .replace(/\{\{PRINT_PAGE_NUM\}\}/g, "1")
+      .replace(/\{\{PRINT_TOTAL_PAGES\}\}/g, "1");
+    return { Stub: DocService.publicStub(stub), PrintHtml: printHtml };
   }
 
   // Doc::pdf — the A4 PDF and its file name; null when the link does not lead to a shareable document

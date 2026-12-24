@@ -4,6 +4,7 @@ import { Knex } from "knex";
 import { appUrl } from "../../auth/utils/app-url";
 import { MailService } from "../../common/mail/mail.service";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { escapeHtml } from "../../common/utils/php-compat";
 import { DatabaseService } from "../../core/database/database.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
@@ -53,6 +54,7 @@ export class UsersService {
     private readonly orgSettings: OrgSettingsService,
     private readonly db: DatabaseService,
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly mail: MailService,
     private readonly sessionSync: SessionSyncService
   ) {}
@@ -238,10 +240,10 @@ export class UsersService {
   // getOrgUsers — login users from the org-users cache (built on a miss)
   async getLoginUsers(orgUID: number) {
     const key = await this.loginUsersKey(orgUID);
-    let users = await this.redis.get<Row[]>(key);
+    let users = await this.upstash.get<Row[]>(key);
     if (!users || users.length === 0) {
       users = await this.repo.loginUsers(orgUID);
-      await this.redis.set(key, users, ORG_USERS_TTL);
+      await this.upstash.set(key, users, ORG_USERS_TTL);
     }
     return { Users: users };
   }
@@ -294,7 +296,7 @@ export class UsersService {
   }
 
   private async refreshLoginUsersCache(orgUID: number): Promise<void> {
-    await this.redis.set(await this.loginUsersKey(orgUID), await this.repo.loginUsers(orgUID), ORG_USERS_TTL);
+    await this.upstash.set(await this.loginUsersKey(orgUID), await this.repo.loginUsers(orgUID), ORG_USERS_TTL);
   }
 
   private async loginUsersKey(orgUID: number): Promise<string> {

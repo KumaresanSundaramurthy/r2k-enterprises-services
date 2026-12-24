@@ -1,5 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { resolveCdnUrl } from "../../common/utils/php-compat";
 import { DatabaseService } from "../../core/database/database.service";
 
@@ -11,7 +12,8 @@ import { DatabaseService } from "../../core/database/database.service";
 export class OrgInfoCacheService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly upstash: UpstashService
   ) {}
 
   // Deletes and rebuilds org-info (and drops the dispatch-address cache, which CI3 clears with it)
@@ -19,9 +21,9 @@ export class OrgInfoCacheService {
     const info = await this.receiptInfo(orgUID);
     const orgToken = String(info?.OrgToken ?? "");
     const key = orgToken ? this.redis.orgKey("org-info", orgToken) : `org-info-${orgUID}`;
-    await this.redis.del(key, this.redis.orgKey("org-dispatch-addresses-shipping", orgToken));
+    await this.upstash.del(key, this.redis.orgKey("org-dispatch-addresses-shipping", orgToken));
     if (info) {
-      await this.redis.set(key, { ...info, Logo: resolveCdnUrl(String(info.Logo ?? "")) }, Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
+      await this.upstash.set(key, { ...info, Logo: resolveCdnUrl(String(info.Logo ?? "")) }, Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
     }
   }
 
@@ -30,10 +32,10 @@ export class OrgInfoCacheService {
     const info = await this.receiptInfo(orgUID);
     if (!info) return null;
     const key = info.OrgToken ? this.redis.orgKey("org-info", String(info.OrgToken)) : `org-info-${orgUID}`;
-    let cached = await this.redis.get<Record<string, unknown>>(key);
+    let cached = await this.upstash.get<Record<string, unknown>>(key);
     if (!cached) {
       cached = { ...info, Logo: resolveCdnUrl(String(info.Logo ?? "")) };
-      await this.redis.set(key, cached, Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
+      await this.upstash.set(key, cached, Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
     }
     return cached;
   }

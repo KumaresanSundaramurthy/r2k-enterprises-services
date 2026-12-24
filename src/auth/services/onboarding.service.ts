@@ -1,6 +1,8 @@
 import { BadRequestException, ConflictException, Injectable, Logger } from "@nestjs/common";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { toInt } from "../../common/utils/php-compat";
+import { erpKnexWrite } from "../../config/erp-knex";
 import { ErpSessionContext } from "../interfaces/erp-session.interface";
 import { OrganisationRepository } from "../repositories/organisation.repository";
 import { CompleteOnboardingDto } from "../dto/onboarding.dto";
@@ -23,7 +25,8 @@ export class OnboardingService {
 
   constructor(
     private readonly organisationRepository: OrganisationRepository,
-    private readonly redis: RedisService
+    private readonly redis: RedisService,
+    private readonly upstash: UpstashService
   ) {}
 
   getStates() {
@@ -69,22 +72,32 @@ export class OnboardingService {
 
     const gstDetails = gstin ? await this.verifyGstin(gstin) : null;
 
-    await this.organisationRepository.update(orgUID, {
-      Name: orgName,
-      BrandName: brandName,
-      ShortCode: shortCode,
-      MobileNumber: mobile,
-      StateCode: stateCode,
-      StateName: stateName,
-      TimezoneUID: timezoneUID,
-      GSTIN: gstin || null,
-      GSTINValidation: gstDetails ? 1 : 0,
-      PANNumber: gstDetails?.pan ?? null,
-      IsOnboardingComplete: 1,
-      UpdatedBy: userUID,
+    await erpKnexWrite.transaction(async (trx) => {
+      await this.organisationRepository.update(
+        orgUID,
+        {
+          Name: orgName,
+          BrandName: brandName,
+          ShortCode: shortCode,
+          MobileNumber: mobile,
+          StateCode: stateCode,
+          StateName: stateName,
+          TimezoneUID: timezoneUID,
+          GSTIN: gstin || null,
+          GSTINValidation: gstDetails ? 1 : 0,
+          PANNumber: gstDetails?.pan ?? null,
+          IsOnboardingComplete: 1,
+          UpdatedBy: userUID,
+        },
+        trx
+      );
+
+      if (gstDetails) {
+        await this.organisationRepository.updateHeadOfficeBranch(orgUID, { GSTIN: gstin, StateText: stateName, UpdatedBy: userUID }, trx);
+      }
     });
 
-    // Billing address — from the GSTIN record when verified, otherwise from the form
+    // Billing address — non-critical, kept outside the transaction
     const address = gstDetails
       ? { Line1: gstDetails.line1, Line2: null, CityText: gstDetails.city, Pincode: gstDetails.pincode, StateText: gstDetails.state }
       : {
@@ -100,19 +113,15 @@ export class OnboardingService {
         .catch((err) => this.logger.error(`Billing address for org ${orgUID} failed: ${(err as Error).message}`));
     }
 
-    if (gstDetails) {
-      await this.organisationRepository.updateHeadOfficeBranch(orgUID, { GSTIN: gstin, StateText: stateName, UpdatedBy: userUID });
-    }
-
     // Update the live session so the onboarding gate no longer applies
-    const ttl = await this.redis.ttl(session.key);
+    const ttl = await this.upstash.ttl(session.key);
     session.data.Org.IsOnboardingComplete = 1;
     session.data.Org.PendingSignupEmail = 1;
     session.data.Org.OrgName = orgName;
     session.data.Org.OrgMobile = mobile;
     session.data.Org.StateCode = stateCode;
     session.data.Org.StateName = stateName;
-    await this.redis.set(session.key, session.data, ttl > 0 ? ttl : Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
+    await this.upstash.set(session.key, session.data, ttl > 0 ? ttl : Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
 
     return { message: "Profile completed successfully." };
   }

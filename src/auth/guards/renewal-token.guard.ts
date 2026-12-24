@@ -1,6 +1,7 @@
 import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from "@nestjs/common";
 import { Request } from "express";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 
 export interface RenewalContext {
   orgUID: number;
@@ -15,7 +16,10 @@ export interface RenewalContext {
  */
 @Injectable()
 export class RenewalTokenGuard implements CanActivate {
-  constructor(private readonly redis: RedisService) {}
+  constructor(
+    private readonly redis: RedisService,
+    private readonly upstash: UpstashService
+  ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const req = context.switchToHttp().getRequest<Request & { renewalContext?: RenewalContext }>();
@@ -24,7 +28,7 @@ export class RenewalTokenGuard implements CanActivate {
     if (!sid) throw new UnauthorizedException("Session reference is missing.");
 
     const redisKey = this.redis.envKey(`rnt_${sid}`);
-    const data = await this.redis.get<{ orgUID: number }>(redisKey);
+    const data = await this.upstash.get<{ orgUID: number }>(redisKey);
 
     if (!data || !data.orgUID) throw new UnauthorizedException("Renewal session has expired. Please go back to the login page and try again.");
 

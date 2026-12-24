@@ -205,15 +205,17 @@ export class GloballyService {
     if (!moduleUID) throw new CiValidationError("ModuleUID required.");
     await this.orgSettings.get(orgUID);
     const template = await this.repo.messageTemplate(orgUID, moduleUID, channel || "Email");
-    if (!template) return { Found: false, Subject: "", Body: "", RawSubject: "", RawBody: "" };
+    if (!template) return { Found: false, Subject: "", Body: "", RawSubject: "", RawBody: "", BodyStyle: "Plain", ThemeColor: "navy" };
 
     const rawSubject = String(template.Subject ?? "");
     const rawBody = String(template.Body ?? "");
+    const bodyStyle  = String(template.BodyStyle  ?? "Plain");
+    const themeColor = String(template.ThemeColor ?? "navy");
     const settings = await this.repo.displaySettings(orgUID);
     const context = await this.context(orgUID, moduleUID, recordUID, settings.dateFormat);
     const tokens = this.tokens(moduleUID, context, settings.currency);
     const fill = (text: string) => Object.entries(tokens).reduce((out, [token, value]) => out.split(token).join(value), text);
-    return { Found: true, Subject: fill(rawSubject), Body: fill(rawBody), RawSubject: rawSubject, RawBody: rawBody };
+    return { Found: true, Subject: fill(rawSubject), Body: fill(rawBody), RawSubject: rawSubject, RawBody: rawBody, BodyStyle: bodyStyle, ThemeColor: themeColor };
   }
 
   // _buildCommContext — org details, then the payment's or invoice's details
@@ -277,7 +279,7 @@ export class GloballyService {
         PaymentStatus: paid > 0 && balance <= 0.01 ? "Paid" : paid > 0 ? "Partially Paid" : "Pending",
         PaidAmount: paid,
         BalanceAmount: balance,
-        InvoiceLink: token ? appUrl(`invoice/${token}`) : "",
+        InvoiceLink: token ? appUrl(`app/flow/doc/${token}`) : "",
         SubTotal: Number(invoice.SubTotal ?? 0),
         TaxAmount: Number(invoice.TaxAmount ?? 0),
         DiscountAmount: Number(invoice.DiscountAmount ?? 0),
@@ -360,6 +362,8 @@ export class GloballyService {
         "{{PaidAmount}}": paid,
         "{{BalanceAmount}}": balance,
         "{{InvoiceLink}}": text("InvoiceLink"),
+        "{{RECEIPT_LINK}}": text("InvoiceLink"),
+        "{{ReceiptLink}}": text("InvoiceLink"),
         "{{SubTotal}}": subTotal,
         "{{TaxAmount}}": tax,
         "{{DiscountAmount}}": discount,

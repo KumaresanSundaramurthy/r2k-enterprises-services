@@ -28,6 +28,6 @@ import { VendorsService } from "./vendors.service";
     VendorGroupWriteService,
     VendorGroupsRepository,
   ],
-  exports: [VendorsRepository, VendorGroupsRepository, VendorCacheService],
+  exports: [VendorsRepository, VendorGroupsRepository, VendorCacheService, VendorWriteService],
 })
 export class VendorsModule {}

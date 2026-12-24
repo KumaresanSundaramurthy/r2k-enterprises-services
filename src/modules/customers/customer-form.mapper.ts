@@ -46,6 +46,8 @@ export function buildCustomerRow(form: CustomerFormDto, ctx: WriteContext, isCre
     GSTINValidated: postFlag(form, "GSTINValidated"),
     CustomerTypeUID: postInt(form, "CustomerTypeUID"),
     SalutationUID: salutation || null,
+    IsImport: postInt(form, "IsImport") || 0,
+    ImportJobUID: postInt(form, "ImportJobUID") || null,
     UpdatedBy: ctx.userUID,
   };
   if (isCreate) {

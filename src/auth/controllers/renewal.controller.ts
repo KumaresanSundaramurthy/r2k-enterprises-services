@@ -7,6 +7,7 @@ import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess, CiValidationError } from "../../core/response/ci-response";
 import { toInt } from "../../common/utils/php-compat";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { RazorpaySubscriptionService } from "../services/razorpay-subscription.service";
 import { SubscriptionBillingService } from "../services/subscription-billing.service";
 import { BillingPlanService } from "../services/billing-plan.service";
@@ -39,6 +40,7 @@ class PrepareCheckoutDto {
 export class RenewalController {
   constructor(
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly razorpay: RazorpaySubscriptionService,
     private readonly billingOps: SubscriptionBillingService,
     private readonly billingPlan: BillingPlanService
@@ -118,7 +120,7 @@ export class RenewalController {
     const jwtExp = Number((req as any).jwtClaims?.exp ?? 0);
     const ttl    = jwtExp > 0 ? Math.max(300, jwtExp - Math.floor(Date.now() / 1000)) : 7200;
 
-    await this.redis.set(redisKey, {
+    await this.upstash.set(redisKey, {
       org_uid:         orgUID,
       sector_plan_uid: sectorPlanUID,
       flow:            "renewal",
@@ -133,7 +135,7 @@ export class RenewalController {
     const sessionKey = String(claims?.key ?? "");
     if (!sessionKey) return 0;
     try {
-      const session = await this.redis.get<ErpSessionPayload>(sessionKey);
+      const session = await this.upstash.get<ErpSessionPayload>(sessionKey);
       return toInt(session?.Org?.OrgUID ?? 0);
     } catch (err) {
       TelegramNotifier.error("RenewalController::_getOrgUID", err, {});

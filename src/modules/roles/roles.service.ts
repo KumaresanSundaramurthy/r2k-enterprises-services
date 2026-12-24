@@ -1,5 +1,7 @@
-import { Injectable } from "@nestjs/common";
+import { Injectable, Logger } from "@nestjs/common";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
+import { ErpSessionPayload } from "../../auth/interfaces/erp-session.interface";
 import { DatabaseService } from "../../core/database/database.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { WriteContext } from "../../core/request/write-context";
@@ -15,11 +17,14 @@ type Form = Record<string, unknown>;
 // Settings → Roles (CI3 Roles controller): roles and their menu permissions.
 @Injectable()
 export class RolesService {
+  private readonly logger = new Logger(RolesService.name);
+
   constructor(
     private readonly repo: RolesRepository,
     private readonly db: DatabaseService,
     private readonly orgSettings: OrgSettingsService,
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly orgInfoCache: OrgInfoCacheService,
     private readonly sessionSync: SessionSyncService,
     private readonly sessionData: SessionDataRepository
@@ -97,15 +102,38 @@ export class RolesService {
     return { Message: "Permissions saved successfully." };
   }
 
-  /* Sets the role-perms-dirty-{roleUID} Redis key and updates PermsDirtyAt in DB
-   * so Middleware and the ping endpoint can detect the change for other active users. */
+  /* Sets the role-perms-dirty-{roleUID} Redis key, stamps DB, and fan-outs PermsDirtyAt to all
+   * active sessions for this role so CI3 Middleware detects the change on the user's very next page. */
   private async _markPermsDirty(orgUID: number, roleUID: number): Promise<void> {
     const dirtyTs = Math.floor(Date.now() / 1000);
     const orgToken = (await this.orgSettings.get(orgUID)).OrgToken;
+    const dirtyKey         = this.redis.orgKey(`role-perms-dirty-${roleUID}`, orgToken);
+    const activeSessionKey = this.redis.orgKey(`role-active-sessions-${roleUID}`, orgToken);
+
     await Promise.all([
-      this.redis.set(this.redis.orgKey(`role-perms-dirty-${roleUID}`, orgToken), dirtyTs, 86400),
+      this.upstash.set(dirtyKey, dirtyTs, 86400),
       this.db.write("UserRole.RolesTbl").where({ RoleUID: roleUID }).update({ PermsDirtyAt: new Date() }),
     ]);
+
+    // Fan-out: push PermsDirtyAt into every active session for this role.
+    const sessionKeys = await this.upstash.smembers(activeSessionKey).catch(() => []);
+    if (sessionKeys.length === 0) return;
+
+    await Promise.allSettled(
+      sessionKeys.map(async (sessionKey) => {
+        const [session, remainingTtl] = await Promise.all([
+          this.upstash.get<ErpSessionPayload>(sessionKey),
+          this.upstash.ttl(sessionKey),
+        ]);
+        if (!session?.User || remainingTtl <= 0) {
+          // Session expired — remove stale key from tracking set.
+          await this.upstash.srem(activeSessionKey, sessionKey).catch(() => undefined);
+          return;
+        }
+        session.User.PermsDirtyAt = dirtyTs;
+        await this.upstash.set(sessionKey, session, remainingTtl);
+      })
+    ).catch((err) => this.logger.error(`_markPermsDirty fan-out failed for role ${roleUID}: ${(err as Error).message}`));
   }
 
   // getRoleTabs — plan-active tabs for a module with this role's CanView status (Tabs modal lazy-load)
@@ -127,9 +155,9 @@ export class RolesService {
     const redisKey = this.redis.orgKey(`role-tabs-${roleUID}`, orgToken);
     const [freshMap, remainingTtl] = await Promise.all([
       this.sessionData.getRoleTabsMap(roleUID, ctx.orgUID),
-      this.redis.ttl(redisKey),
+      this.upstash.ttl(redisKey),
     ]);
-    await this.redis.set(redisKey, freshMap, remainingTtl > 0 ? remainingTtl : 86400);
+    await this.upstash.set(redisKey, freshMap, remainingTtl > 0 ? remainingTtl : 86400);
     return { Message: "Tab permissions saved." };
   }
 
@@ -144,9 +172,9 @@ export class RolesService {
     const redisKey = this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken);
     const [freshMap, remainingTtl] = await Promise.all([
       this.sessionData.getRoleModuleActionsMap(roleUID, ctx.orgUID),
-      this.redis.ttl(redisKey),
+      this.upstash.ttl(redisKey),
     ]);
-    await this.redis.set(redisKey, freshMap, remainingTtl > 0 ? remainingTtl : 86400);
+    await this.upstash.set(redisKey, freshMap, remainingTtl > 0 ? remainingTtl : 86400);
     return { Message: "Actions saved successfully." };
   }
 
@@ -168,7 +196,7 @@ export class RolesService {
   // The role's menu and action caches, so its users get the new permissions on their next login / refresh
   private async clearRoleMenuCaches(orgUID: number, roleUID: number): Promise<void> {
     const orgToken = (await this.orgSettings.get(orgUID)).OrgToken;
-    await this.redis.del(
+    await this.upstash.del(
       this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
       this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
       this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken),

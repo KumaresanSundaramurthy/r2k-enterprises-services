@@ -68,6 +68,8 @@ export function buildVendorRow(form: VendorFormDto, ctx: WriteContext, isCreate:
     LandlineNumber: postString(form, "LandlineNumber"),
     Notes: postString(form, "Notes"),
     SalutationUID: salutation || null,
+    IsImport: postInt(form, "IsImport") || 0,
+    ImportJobUID: postInt(form, "ImportJobUID") || null,
     UpdatedBy: ctx.userUID,
   };
   if (isCreate) {

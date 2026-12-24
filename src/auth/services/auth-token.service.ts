@@ -86,4 +86,14 @@ export class AuthTokenService {
       throw new UnauthorizedException(expiredMessage);
     }
   }
+
+  /* Verifies a JWT was signed with JWT_KEY — used by the automatic reminders cron endpoint. */
+  verifyCronToken(token: string): boolean {
+    try {
+      this.jwtService.verify(token, { algorithms: ["HS256"], ignoreExpiration: true });
+      return true;
+    } catch {
+      return false;
+    }
+  }
 }

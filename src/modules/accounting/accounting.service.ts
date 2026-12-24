@@ -265,8 +265,10 @@ export class AccountingService {
     const ids = (key: string) => [...new Set(arrayOf(form[key] ?? form[`${key}[]`]).map(Number).filter((n) => n > 0))];
     const cleared = ids("ClearedUIDs");
     const uncleared = ids("UnclearedUIDs");
-    await this.repo.setReconciled(ctx.orgUID, cleared, 1);
-    await this.repo.setReconciled(ctx.orgUID, uncleared, 0);
+    await this.db.write.transaction(async (trx) => {
+      await this.repo.setReconciled(ctx.orgUID, cleared, 1, trx);
+      await this.repo.setReconciled(ctx.orgUID, uncleared, 0, trx);
+    });
     return { Message: `${cleared.length} entries marked cleared, ${uncleared.length} uncleared.`, ClearedCount: cleared.length, UnclearedCount: uncleared.length };
   }
 

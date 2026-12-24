@@ -71,7 +71,7 @@ export class GloballyRepository extends BaseRepository {
   // Organisation_model::getMessageTemplate — the org's template for a module and channel
   async messageTemplate(orgUID: number, moduleUID: number, channel: string): Promise<Row | null> {
     const row = await this.read("Settings.MessageTemplatesTbl")
-      .select("TemplateUID", "ModuleUID", "Channel", "Subject", "Body")
+      .select("TemplateUID", "ModuleUID", "Channel", "Subject", "Body", "BodyStyle", "ThemeColor")
       .where({ OrgUID: orgUID, ModuleUID: moduleUID, Channel: channel, IsDeleted: 0 })
       .first();
     return (row as Row | undefined) ?? null;

@@ -9,6 +9,7 @@ import { CartModule } from "./cart/cart.module";
 import { OrdersModule } from "./orders/orders.module";
 import { PaymentsModule } from "./payments/payments.module";
 import { CoreModule } from "./core/core.module";
+import { QueueModule } from "./queue/queue.module";
 import { LibrariesModule } from "./libraries/libraries.module";
 import { CustomersModule } from "./modules/customers/customers.module";
 import { VendorsModule } from "./modules/vendors/vendors.module";
@@ -52,10 +53,14 @@ import { ReportsModule } from "./modules/reports/reports.module";
 import { TodosModule } from "./modules/todos/todos.module";
 import { BillingModule } from "./modules/billing/billing.module";
 import { SignupModule } from "./modules/signup/signup.module";
+import { NotificationsModule } from "./modules/notifications/notifications.module";
+import { RemindersModule } from "./modules/reminders/reminders.module";
+import { DataImportModule } from "./modules/data-import/data-import.module";
 
 @Module({
   imports: [
     CoreModule,
+    QueueModule,
     LibrariesModule,
     RedisModule,
     MailModule,
@@ -101,6 +106,9 @@ import { SignupModule } from "./modules/signup/signup.module";
     TodosModule,
     BillingModule,
     SignupModule,
+    NotificationsModule,
+    RemindersModule,
+    DataImportModule,
     AuthModule,
     ShopAuthModule,
     ProductsModule,

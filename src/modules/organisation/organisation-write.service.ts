@@ -1,7 +1,9 @@
 import { Injectable } from "@nestjs/common";
 import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { toInt } from "../../common/utils/php-compat";
 import { uniqueUploadName } from "../../common/utils/upload-names";
+import { DatabaseService } from "../../core/database/database.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { WriteContext } from "../../core/request/write-context";
 import { CiValidationError } from "../../core/response/ci-response";
@@ -30,10 +32,12 @@ interface PostedShipAddress {
 @Injectable()
 export class OrganisationWriteService {
   constructor(
+    private readonly db: DatabaseService,
     private readonly repo: OrganisationRepository,
     private readonly orgSettings: OrgSettingsService,
     private readonly fileUpload: FileUploadService,
     private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly orgInfoCache: OrgInfoCacheService
   ) {}
 
@@ -43,44 +47,52 @@ export class OrganisationWriteService {
     if (Object.keys(errors).length > 0) throw new CiValidationError(validationErrorsText(errors));
 
     const { orgUID, userUID } = ctx;
-    await this.repo.updateOrganisation(orgUID, buildOrganisationRow(form, userUID));
 
+    // Upload happens before the transaction — file storage cannot be rolled back
+    let logoPath: string | undefined;
     if (logo) {
-      const path = "/" + (await this.fileUpload.upload(`org/images/${uniqueUploadName(logo.originalname)}`, logo.buffer, logo.mimetype)).Path;
-      await this.repo.updateOrganisation(orgUID, { Logo: path });
+      logoPath = "/" + (await this.fileUpload.upload(`org/images/${uniqueUploadName(logo.originalname)}`, logo.buffer, logo.mimetype)).Path;
     }
 
-    // Billing — a single address, saved when Line 1 is filled
-    if (postString(form, "BillAddrLine1")) {
-      const billing = buildBillingAddress(form, orgUID, userUID);
-      const billingUID = postInt(form, "BillOrgAddressUID");
-      if (billingUID > 0) await this.repo.updateAddress(orgUID, billingUID, billing);
-      else await this.repo.insertAddress({ ...billing, AddressType: "Billing", CreatedBy: userUID });
-    }
+    await this.db.transaction(async (trx) => {
+      await this.repo.updateOrganisation(orgUID, buildOrganisationRow(form, userUID), trx);
 
-    // Shipping — several addresses; UID 0 adds one, a UID updates it
-    for (const address of postJsonArray<PostedShipAddress>(form, "ShipAddresses")) {
-      if (!address.Line1) continue;
-      const data: Row = {
-        OrgUID: orgUID,
-        AddressType: "Shipping",
-        Line1: address.Line1 ?? "",
-        Line2: address.Line2 ?? "",
-        Pincode: address.Pincode ?? "",
-        City: address.CityId || null,
-        CityText: address.CityName ?? "",
-        State: address.StateId || null,
-        StateText: address.StateName ?? "",
-        UpdatedBy: userUID,
-      };
-      const uid = toInt(address.UID);
-      if (uid > 0) await this.repo.updateAddress(orgUID, uid, data);
-      else await this.repo.insertAddress({ ...data, CreatedBy: userUID });
-    }
+      if (logoPath) {
+        await this.repo.updateOrganisation(orgUID, { Logo: logoPath }, trx);
+      }
 
-    for (const uid of postJsonArray<number | string>(form, "DelShipUIDs").map((id) => toInt(id))) {
-      if (uid > 0) await this.repo.updateAddress(orgUID, uid, { IsDeleted: 1 });
-    }
+      // Billing — a single address, saved when Line 1 is filled
+      if (postString(form, "BillAddrLine1")) {
+        const billing = buildBillingAddress(form, orgUID, userUID);
+        const billingUID = postInt(form, "BillOrgAddressUID");
+        if (billingUID > 0) await this.repo.updateAddress(orgUID, billingUID, billing, trx);
+        else await this.repo.insertAddress({ ...billing, AddressType: "Billing", CreatedBy: userUID }, trx);
+      }
+
+      // Shipping — several addresses; UID 0 adds one, a UID updates it
+      for (const address of postJsonArray<PostedShipAddress>(form, "ShipAddresses")) {
+        if (!address.Line1) continue;
+        const data: Row = {
+          OrgUID: orgUID,
+          AddressType: "Shipping",
+          Line1: address.Line1 ?? "",
+          Line2: address.Line2 ?? "",
+          Pincode: address.Pincode ?? "",
+          City: address.CityId || null,
+          CityText: address.CityName ?? "",
+          State: address.StateId || null,
+          StateText: address.StateName ?? "",
+          UpdatedBy: userUID,
+        };
+        const uid = toInt(address.UID);
+        if (uid > 0) await this.repo.updateAddress(orgUID, uid, data, trx);
+        else await this.repo.insertAddress({ ...data, CreatedBy: userUID }, trx);
+      }
+
+      for (const uid of postJsonArray<number | string>(form, "DelShipUIDs").map((id) => toInt(id))) {
+        if (uid > 0) await this.repo.updateAddress(orgUID, uid, { IsDeleted: 1 }, trx);
+      }
+    });
 
     await this.orgInfoCache.refresh(orgUID);
 
@@ -168,7 +180,7 @@ export class OrganisationWriteService {
 
   private async clearDispatchAddressCache(orgUID: number): Promise<void> {
     const orgToken = (await this.orgSettings.get(orgUID)).OrgToken;
-    await this.redis.del(this.redis.orgKey("org-dispatch-addresses-shipping", orgToken));
+    await this.upstash.del(this.redis.orgKey("org-dispatch-addresses-shipping", orgToken));
   }
 
 }
