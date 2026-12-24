@@ -77,7 +77,7 @@ export class TransactionsController {
       const [rows, total] = await Promise.all([this.packingLists.page(dto.orgId, limit, (page - 1) * limit), this.packingLists.count(dto.orgId)]);
       return ciSuccess({ Data: rows, TotalCount: total, PageNo: page, RowLimit: limit });
     }
-    return ciSuccess(await this.engine.listPage(migratedKind(moduleUID), dto.orgId, dto.branchId, pageOf(pageNo, dto), dto.RowLimit, dto.Filter ?? {}, dto.langCode));
+    return ciSuccess(await this.engine.listPage(migratedKind(moduleUID), dto.orgId, dto.branchId, pageOf(pageNo, dto), dto.RowLimit, dto.Filter ?? {}));
   }
 
   @Get("getTransactionDetail")
@@ -167,19 +167,19 @@ export class TransactionsController {
   @Get("searchCustomers")
   @ApiOperation({ summary: "Customer picker: 10 customers with balance and address (Lists)" })
   async searchCustomers(@Query() dto: CustomerSearchDto) {
-    return ciSuccess(await this.search.customers(dto.orgId, String(dto.term ?? ""), dto.langCode));
+    return ciSuccess(await this.search.customers(dto.orgId, String(dto.term ?? "")));
   }
 
   @Get("searchVendors")
   @ApiOperation({ summary: "Vendor picker: 20 vendors with closing balance (Lists)" })
   async searchVendors(@Query() dto: CustomerSearchDto) {
-    return ciSuccess(await this.search.vendorList(dto.orgId, String(dto.term ?? ""), dto.langCode));
+    return ciSuccess(await this.search.vendorList(dto.orgId, String(dto.term ?? "")));
   }
 
   @Get("searchTransProducts")
   @ApiOperation({ summary: "Product picker: 30 products with price before tax, stock and tax rates (Lists)" })
   async searchTransProducts(@Query() dto: ProductSearchDto) {
-    return ciSuccess(await this.search.products(dto.orgId, String(dto.term ?? ""), postInt(dto, "categuid"), dto.langCode));
+    return ciSuccess(await this.search.products(dto.orgId, String(dto.term ?? ""), postInt(dto, "categuid")));
   }
 
   @Get("getTransactionPrefixes")

@@ -35,19 +35,18 @@ export class VendorGroupsRepository extends BaseRepository {
   }
 
   // getVendorGroupListPaginated — groups with member count, primary member and receivable/payable totals.
-  async listPaginated(orgUID: number, pageNo: number, limit: number, filter: VendorGroupListFilterDto, langCode: string) {
+  async listPaginated(orgUID: number, pageNo: number, limit: number, filter: VendorGroupListFilterDto) {
     const hasMembers = await this.hasMemberTable();
     const countRow = await this.applyListFilters(this.read("Vendors.VendorGroupTbl as VG").count({ cnt: "*" }), orgUID, filter, hasMembers).first();
     const totalCount = toInt(countRow?.cnt);
 
-    const useLang = BaseRepository.useLang(langCode);
     const query = this.read("Vendors.VendorGroupTbl as VG")
       .select(
         "VG.GroupUID as GroupUID",
         "VG.GroupCode as GroupCode",
-        this.langColumn(useLang, "VGL.GroupName", "VG.GroupName", "GroupName"),
+        "VG.GroupName as GroupName",
         "VG.GroupType as GroupType",
-        this.langColumn(useLang, "VGL.ContactPerson", "VG.ContactPerson", "ContactPerson"),
+        "VG.ContactPerson as ContactPerson",
         "VG.Mobile as Mobile",
         "VG.Email as Email",
         "VG.IsActive as IsActive",
@@ -60,11 +59,6 @@ export class VendorGroupsRepository extends BaseRepository {
       .orderBy("VG.GroupName", "asc")
       .limit(limit)
       .offset(BaseRepository.offset(pageNo, limit));
-    if (useLang) {
-      query.leftJoin("Vendors.VendorGroupTbl_Lang as VGL", (on) => {
-        on.on("VGL.GroupUID", "VG.GroupUID").andOnVal("VGL.LangCode", "=", langCode);
-      });
-    }
     if (hasMembers) {
       query
         .leftJoin("Vendors.VendorGroupMemberTbl as VGM", (on) => {
@@ -135,14 +129,13 @@ export class VendorGroupsRepository extends BaseRepository {
   }
 
   // getVendorGroupMembers — members with their closing balance, primary first.
-  async findMembers(orgUID: number, groupUID: number, langCode: string): Promise<Row[]> {
+  async findMembers(orgUID: number, groupUID: number): Promise<Row[]> {
     if (!(await this.hasMemberTable())) return [];
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Vendors.VendorGroupMemberTbl as VGM")
+    return this.read("Vendors.VendorGroupMemberTbl as VGM")
       .select(
         "V.VendorUID as VendorUID",
-        this.langColumn(useLang, "VL.Name", "V.Name", "Name"),
-        this.langColumn(useLang, "VL.Area", "V.Area", "Area"),
+        "V.Name as Name",
+        "V.Area as Area",
         "V.MobileNumber as MobileNumber",
         "VGM.IsGroupPrimary as IsGroupPrimary",
         this.read.raw("IFNULL(??, 0) AS ??", ["VOB.PendingBalance", "Balance"]),
@@ -159,12 +152,6 @@ export class VendorGroupsRepository extends BaseRepository {
         { column: "VGM.IsGroupPrimary", order: "desc" },
         { column: "V.Name", order: "asc" },
       ]);
-    if (useLang) {
-      query.leftJoin("Vendors.VendorTbl_Lang as VL", (on) => {
-        on.on("VL.VendorUID", "V.VendorUID").andOnVal("VL.LangCode", "=", langCode);
-      });
-    }
-    return query;
   }
 
   // getVendorGroupOverview — member count and the group's combined receivable / payable.
@@ -198,18 +185,11 @@ export class VendorGroupsRepository extends BaseRepository {
   }
 
   // getActiveVendorGroupsForDropdown
-  async findActiveForDropdown(orgUID: number, langCode: string): Promise<VendorGroupDropdownRow[]> {
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Vendors.VendorGroupTbl as vg")
-      .select("vg.GroupUID as GroupUID", this.langColumn(useLang, "vgl.GroupName", "vg.GroupName", "GroupName"), "vg.GroupCode as GroupCode", "vg.GroupType as GroupType")
+  async findActiveForDropdown(orgUID: number): Promise<VendorGroupDropdownRow[]> {
+    return this.read("Vendors.VendorGroupTbl as vg")
+      .select("vg.GroupUID as GroupUID", "vg.GroupName as GroupName", "vg.GroupCode as GroupCode", "vg.GroupType as GroupType")
       .where({ "vg.OrgUID": orgUID, "vg.IsActive": 1, "vg.IsDeleted": 0 })
       .orderBy("vg.GroupName", "asc");
-    if (useLang) {
-      query.leftJoin("Vendors.VendorGroupTbl_Lang as vgl", (on) => {
-        on.on("vgl.GroupUID", "vg.GroupUID").andOnVal("vgl.LangCode", "=", langCode);
-      });
-    }
-    return query;
   }
 
   // An active group as cached for the dropdown (CI3 upsertVendorGroup)
@@ -231,18 +211,12 @@ export class VendorGroupsRepository extends BaseRepository {
   }
 
   // searchVendorsForGroup — max 10 active vendors not already in a different group.
-  async searchForGroup(orgUID: number, term: string, excludeGroupUID: number, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
+  async searchForGroup(orgUID: number, term: string, excludeGroupUID: number): Promise<Row[]> {
     const query = this.read("Vendors.VendorTbl as V")
-      .select("V.VendorUID as VendorUID", this.langColumn(useLang, "VL.Name", "V.Name", "Name"), this.langColumn(useLang, "VL.Area", "V.Area", "Area"))
+      .select("V.VendorUID as VendorUID", "V.Name as Name", "V.Area as Area")
       .where({ "V.IsDeleted": 0, "V.IsActive": 1, "V.OrgUID": orgUID })
       .limit(10);
     this.whereAnyLike(query, TYPEAHEAD_SEARCH_COLUMNS, term);
-    if (useLang) {
-      query.leftJoin("Vendors.VendorTbl_Lang as VL", (on) => {
-        on.on("VL.VendorUID", "V.VendorUID").andOnVal("VL.LangCode", "=", langCode);
-      });
-    }
     if (await this.hasMemberTable()) {
       query
         .leftJoin("Vendors.VendorGroupMemberTbl as VGM", (on) => {
@@ -305,14 +279,6 @@ export class VendorGroupsRepository extends BaseRepository {
   async unlinkAllMembers(trx: Knex.Transaction, orgUID: number, groupUID: number, userUID: number) {
     if (!(await this.hasMemberTable())) return;
     await trx("Vendors.VendorGroupMemberTbl").where({ OrgUID: orgUID, GroupUID: groupUID, IsDeleted: 0 }).update({ IsDeleted: 1, UpdatedBy: userUID });
-  }
-
-  // saveVendorGroupLangRow — translated group text (one row per group and language).
-  async saveLangRow(groupUID: number, langCode: string, text: Record<string, string | null>, userUID: number): Promise<void> {
-    await this.writer()("Vendors.VendorGroupTbl_Lang")
-      .insert({ GroupUID: groupUID, LangCode: langCode, ...text, CreatedBy: userUID, UpdatedBy: userUID })
-      .onConflict(["GroupUID", "LangCode"])
-      .merge([...Object.keys(text), "UpdatedBy"]);
   }
 
   // Members cannot be stored without Vendors.VendorGroupMemberTbl; CI3 fails with this database message

@@ -60,7 +60,7 @@ export class CustomersController {
   @Get("getCustomersPageDetails/:pageNo")
   @ApiParam({ name: "pageNo", description: "1-based page number (0 or invalid = 1)" })
   @ApiOperation({ summary: "Customer list page (Data, TotalCount, PageNo, RowLimit)" })
-  // Argument order sets the Swagger parameter order: orgId, pageNo, RowLimit, Filter, langCode
+  // Argument order sets the Swagger parameter order: orgId, pageNo, RowLimit, Filter
   async getCustomersPageDetails(@Query() org: OrgContextDto, @Param("pageNo") pageNo: string, @Query() dto: CustomerListDto) {
     return ciSuccess(await this.customersService.getPage(org.orgId, Number(pageNo) || 1, dto));
   }
@@ -81,7 +81,7 @@ export class CustomersController {
   @Get("getCustomerForModal/:uid")
   @ApiOperation({ summary: "One customer with bank details, addresses and attachments" })
   async getCustomerForModal(@Param("uid") uid: string, @Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.customersService.getDetail(dto.orgId, Number(uid), dto.langCode));
+    return ciSuccess(await this.customersService.getDetail(dto.orgId, Number(uid)));
   }
 
   @Get("getCustomerTags")
@@ -228,7 +228,7 @@ export class CustomersController {
   @ApiParam({ name: "tab", enum: ["overview", "transactions", "statement", "notes"] })
   @ApiOperation({ summary: "Customer profile tab as data (Tab, Data) — CI3 returned it as HTML" })
   async getCustomerProfileTab(@Param("uid") uid: string, @Param("tab") tab: string, @Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.customerProfile.getTab(dto.orgId, Number(uid), tab, dto.langCode));
+    return ciSuccess(await this.customerProfile.getTab(dto.orgId, Number(uid), tab));
   }
 
   @Post("getCustomerStatementTab")
@@ -236,7 +236,7 @@ export class CustomersController {
   @ApiOperation({ summary: "Customer statement for a date range (invoices, receipts, returns) with org header" })
   async getCustomerStatementTab(@Body() dto: CustomerStatementDto) {
     return ciSuccess(
-      await this.customerProfile.getStatement(dto.orgId, Number(dto.CustomerUID ?? 0), dto.FromDate, dto.ToDate, dto.langCode)
+      await this.customerProfile.getStatement(dto.orgId, Number(dto.CustomerUID ?? 0), dto.FromDate, dto.ToDate)
     );
   }
 

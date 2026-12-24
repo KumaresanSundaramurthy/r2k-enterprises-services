@@ -76,17 +76,16 @@ export class ProductsRepository extends BaseRepository {
   }
 
   // getProductListPaginated — Items (IsComposite 0) or Groups (1) tab, with each row's image gallery.
-  async listPaginated(orgUID: number, pageNo: number, limit: number, isComposite: number, filter: ProductListFilterDto, langCode: string) {
+  async listPaginated(orgUID: number, pageNo: number, limit: number, isComposite: number, filter: ProductListFilterDto) {
     const countRow = await this.applyFilters(this.read("Products.ProductTbl as Products").count({ cnt: "*" }), orgUID, isComposite, filter).first();
     const totalCount = toInt(countRow?.cnt);
 
-    const useLang = BaseRepository.useLang(langCode);
     const query = this.read("Products.ProductTbl as Products")
       .select(
         "Products.ProductUID as ProductUID",
-        this.langColumn(useLang, "PL.ItemName", "Products.ItemName", "ItemName"),
+        "Products.ItemName as ItemName",
         "Products.ProductType as ProductType",
-        this.langColumn(useLang, "CLang.Name", "Category.Name", "CategoryName"),
+        "Category.Name as CategoryName",
         "Products.SellingPrice as SellingPrice",
         "Products.MRP as MRP",
         "Products.PurchasePrice as PurchasePrice",
@@ -111,15 +110,6 @@ export class ProductsRepository extends BaseRepository {
       .leftJoin("Global.ProductTaxTbl as PurTaxType", "PurTaxType.ProductTaxUID", "Products.PurchasePriceProductTaxUID")
       .leftJoin("Global.PrimaryUnitTbl as puid", "puid.PrimaryUnitUID", "Products.PrimaryUnitUID")
       .leftJoin("Users.UserTbl as User", "User.UserUID", "Products.UpdatedBy");
-    if (useLang) {
-      query
-        .leftJoin("Products.ProductTbl_Lang as PL", (on) => {
-          on.on("PL.ProductUID", "Products.ProductUID").andOnVal("PL.LangCode", "=", langCode);
-        })
-        .leftJoin("Products.CategoryTbl_Lang as CLang", (on) => {
-          on.on("CLang.CategoryUID", "Category.CategoryUID").andOnVal("CLang.LangCode", "=", langCode);
-        });
-    }
     this.applyFilters(query, orgUID, isComposite, filter);
     const sorts = SORT_COLUMNS.filter(([key]) => filter[key] !== undefined);
     if (sorts.length > 0) for (const [key, column] of sorts) query.orderBy(column, Number(filter[key]) === 1 ? "asc" : "desc");
@@ -142,14 +132,13 @@ export class ProductsRepository extends BaseRepository {
   }
 
   // getProductsDetails — one active product of the organisation (optionally only a combo)
-  async findDetail(orgUID: number, productUID: number, langCode: string, compositeOnly = false): Promise<Row | null> {
-    const useLang = BaseRepository.useLang(langCode);
+  async findDetail(orgUID: number, productUID: number, compositeOnly = false): Promise<Row | null> {
     const query = this.read("Products.ProductTbl as Products")
       .select(
         "Products.ProductUID as ProductUID",
         "Products.OrgUID as OrgUID",
-        this.langColumn(useLang, "PL.ItemName", "Products.ItemName", "ItemName"),
-        this.langColumn(useLang, "CL.Name", "Category.Name", "CategoryName"),
+        "Products.ItemName as ItemName",
+        "Category.Name as CategoryName",
         "Products.ProductType as ProductType",
         "Products.MRP as MRP",
         "Products.SellingPrice as SellingPrice",
@@ -189,15 +178,6 @@ export class ProductsRepository extends BaseRepository {
       .leftJoin("Products.ProductStockTbl as ProductStock", "ProductStock.ProductUID", "Products.ProductUID")
       .where({ "Products.ProductUID": productUID, "Products.OrgUID": orgUID, "Products.IsDeleted": 0, "Products.IsActive": 1 });
     if (compositeOnly) query.where("Products.IsComposite", 1);
-    if (useLang) {
-      query
-        .leftJoin("Products.ProductTbl_Lang as PL", (on) => {
-          on.on("PL.ProductUID", "Products.ProductUID").andOnVal("PL.LangCode", "=", langCode);
-        })
-        .leftJoin("Products.CategoryTbl_Lang as CL", (on) => {
-          on.on("CL.CategoryUID", "Category.CategoryUID").andOnVal("CL.LangCode", "=", langCode);
-        });
-    }
     const row = await query.first();
     return row ?? null;
   }
@@ -213,13 +193,12 @@ export class ProductsRepository extends BaseRepository {
   }
 
   // getProductBOM — a combo's components with their prices
-  async findBOM(parentUID: number, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Products.ProductBOMTbl as Comp")
+  async findBOM(parentUID: number): Promise<Row[]> {
+    return this.read("Products.ProductBOMTbl as Comp")
       .select(
         "Comp.ComponentUID as ComponentUID",
         "Comp.ChildProductUID as ChildProductUID",
-        this.langColumn(useLang, "PL.ItemName", "Prod.ItemName", "ItemName"),
+        "Prod.ItemName as ItemName",
         "Comp.Quantity as Quantity",
         "Prod.MRP as MRP",
         "Prod.SellingPrice as SellingPrice",
@@ -228,38 +207,25 @@ export class ProductsRepository extends BaseRepository {
       )
       .leftJoin("Products.ProductTbl as Prod", "Prod.ProductUID", "Comp.ChildProductUID")
       .where({ "Comp.ParentProductUID": parentUID, "Comp.IsDeleted": 0, "Comp.IsActive": 1 });
-    if (useLang) {
-      query.leftJoin("Products.ProductTbl_Lang as PL", (on) => {
-        on.on("PL.ProductUID", "Comp.ChildProductUID").andOnVal("PL.LangCode", "=", langCode);
-      });
-    }
-    return query;
   }
 
   // getItemsForBOM — up to 50 active items (not combos) whose name matches
-  async itemsForBOM(orgUID: number, search: string, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
+  async itemsForBOM(orgUID: number, search: string): Promise<Row[]> {
     const query = this.read("Products.ProductTbl as Products")
-      .select("Products.ProductUID as ProductUID", this.langColumn(useLang, "PL.ItemName", "Products.ItemName", "ItemName"))
+      .select("Products.ProductUID as ProductUID", "Products.ItemName as ItemName")
       .where({ "Products.IsDeleted": 0, "Products.IsActive": 1, "Products.OrgUID": orgUID, "Products.IsComposite": 0 })
       .orderBy("Products.ItemName", "asc")
       .limit(50);
     if (search) query.where("Products.ItemName", "like", BaseRepository.likePattern(search));
-    if (useLang) {
-      query.leftJoin("Products.ProductTbl_Lang as PL", (on) => {
-        on.on("PL.ProductUID", "Products.ProductUID").andOnVal("PL.LangCode", "=", langCode);
-      });
-    }
     return query;
   }
 
   // getProductsByCategoryUID
-  async findByCategory(orgUID: number, categoryUID: number, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Products.ProductTbl as Products")
+  async findByCategory(orgUID: number, categoryUID: number): Promise<Row[]> {
+    return this.read("Products.ProductTbl as Products")
       .select(
         "Products.ProductUID as ProductUID",
-        this.langColumn(useLang, "PL.ItemName", "Products.ItemName", "ItemName"),
+        "Products.ItemName as ItemName",
         "Products.SellingPrice as SellingPrice",
         "Products.MRP as MRP",
         "Products.PurchasePrice as PurchasePrice",
@@ -270,12 +236,6 @@ export class ProductsRepository extends BaseRepository {
       .leftJoin("Products.ProductStockTbl as ProductStock", "ProductStock.ProductUID", "Products.ProductUID")
       .where({ "Products.CategoryUID": categoryUID, "Products.OrgUID": orgUID, "Products.IsDeleted": 0, "Products.IsActive": 1 })
       .orderBy("Products.ItemName", "asc");
-    if (useLang) {
-      query.leftJoin("Products.ProductTbl_Lang as PL", (on) => {
-        on.on("PL.ProductUID", "Products.ProductUID").andOnVal("PL.LangCode", "=", langCode);
-      });
-    }
-    return query;
   }
 
   // getProductStats — list page counters (dates YYYY-MM-DD, UTC like CI3's date())
@@ -614,14 +574,6 @@ export class ProductsRepository extends BaseRepository {
        WHERE pst.ProductUID = ? AND pst.OrgUID = ?`,
       [productUID, orgUID, productUID, orgUID]
     );
-  }
-
-  // saveProdLangRow — translated item name and description
-  async saveLangRow(productUID: number, langCode: string, text: { ItemName: string | null; Description: string | null }, userUID: number): Promise<void> {
-    await this.writer()("Products.ProductTbl_Lang")
-      .insert({ ProductUID: productUID, LangCode: langCode, ...text, CreatedBy: userUID, UpdatedBy: userUID })
-      .onConflict(["ProductUID", "LangCode"])
-      .merge(["ItemName", "Description", "UpdatedBy"]);
   }
 
   // Shared by the count and the data query (CI3 itemFilterFormation, with bound values instead of string SQL)

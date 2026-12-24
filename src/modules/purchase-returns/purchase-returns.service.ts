@@ -55,24 +55,24 @@ export class PurchaseReturnsService {
   }
 
   // create / edit form data; edit adds the return, its lines, charges, the vendor's address, serials and files
-  async getFormData(orgUID: number, langCode: string, transUID: number) {
+  async getFormData(orgUID: number, transUID: number) {
     if (transUID <= 0) {
       const [basics, paymentTypes, banks] = await Promise.all([
-        this.engine.formBasics(PURCHASE_RETURN, orgUID, langCode, "list"),
+        this.engine.formBasics(PURCHASE_RETURN, orgUID, "list"),
         this.paymentLookups.paymentTypes(),
         this.paymentLookups.bankAccounts(orgUID),
       ]);
       return { ...basics, PaymentTypes: paymentTypes, BankAccounts: banks, TransactionCharges: [], IsEditMode: false };
     }
     const [basics, ret, items, charges, serials, files] = await Promise.all([
-      this.engine.formBasics(PURCHASE_RETURN, orgUID, langCode, "list"),
-      this.engine.document(PURCHASE_RETURN, orgUID, transUID, langCode),
+      this.engine.formBasics(PURCHASE_RETURN, orgUID, "list"),
+      this.engine.document(PURCHASE_RETURN, orgUID, transUID),
       this.engine.items(orgUID, transUID),
       this.engine.chargesOf(orgUID, transUID),
       this.serials.grouped(orgUID, transUID, "PurchaseReturn"),
       this.engine.attachmentsOf(orgUID, transUID),
     ]);
-    const address = await this.engine.vendorAddress(Number(ret.PartyUID), langCode);
+    const address = await this.engine.vendorAddress(Number(ret.PartyUID));
     return { ...basics, PRData: ret, PRItems: items, TransactionCharges: charges, VendorAddr: address, PRSerialsByProd: serials, PRAttachments: files, IsEditMode: true };
   }
 

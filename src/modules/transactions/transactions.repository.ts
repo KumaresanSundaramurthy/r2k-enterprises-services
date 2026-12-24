@@ -51,9 +51,8 @@ export class TransactionsRepository extends BaseRepository {
   }
 
   // getTransactionPageList — one page of a module's documents with party, payment and link summaries
-  async list(orgUID: number, moduleUID: number, filter: TransFilter, limit: number, offset: number, langCode: string): Promise<Row[]> {
+  async list(orgUID: number, moduleUID: number, filter: TransFilter, limit: number, offset: number): Promise<Row[]> {
     const k = this.read;
-    const useLang = BaseRepository.useLang(langCode);
     const query = this.base(orgUID, moduleUID, filter)
       .select(
         "Ts.TransUID",
@@ -65,8 +64,8 @@ export class TransactionsRepository extends BaseRepository {
         "Ts.TransDate",
         "Ts.DocStatus as Status",
         "Ts.NetAmount",
-        k.raw(useLang ? "COALESCE(CL.Name, Cust.Name, VL.Name, Vend.Name) AS PartyName" : "COALESCE(Cust.Name, Vend.Name) AS PartyName"),
-        k.raw(useLang ? "COALESCE(CL.Area, Cust.Area, VL.Area, Vend.Area) AS PartyArea" : "COALESCE(Cust.Area, Vend.Area) AS PartyArea"),
+        k.raw("COALESCE(Cust.Name, Vend.Name) AS PartyName"),
+        k.raw("COALESCE(Cust.Area, Vend.Area) AS PartyArea"),
         k.raw("COALESCE(Cust.MobileNumber, Vend.MobileNumber) AS MobileNumber"),
         k.raw("COALESCE(Cust.CountryCode, Vend.CountryCode) AS CountryCode"),
         k.raw("COALESCE(Cust.EmailAddress, Vend.EmailAddress) AS EmailAddress"),
@@ -136,11 +135,6 @@ export class TransactionsRepository extends BaseRepository {
         "Ts.TransUID"
       )
       .orderBy(SORT_COLUMNS[filter.SortBy ?? ""] ?? "Ts.TransUID", String(filter.SortDir ?? "DESC").toUpperCase() === "ASC" ? "asc" : "desc");
-    if (useLang) {
-      query
-        .leftJoin("Customers.CustomersTbl_Lang as CL", (on) => on.on("CL.CustomerUID", "Ts.PartyUID").andOnVal("Ts.PartyType", "=", "C").andOnVal("CL.LangCode", "=", langCode))
-        .leftJoin("Vendors.VendorTbl_Lang as VL", (on) => on.on("VL.VendorUID", "Ts.PartyUID").andOnVal("Ts.PartyType", "=", "S").andOnVal("VL.LangCode", "=", langCode));
-    }
     if (limit > 0) query.limit(limit).offset(offset);
     return query;
   }
@@ -247,28 +241,26 @@ export class TransactionsRepository extends BaseRepository {
   }
 
   // getTransactionById — the document with its party, addresses and detail fields (moduleUID null: any module)
-  async find(orgUID: number, transUID: number, moduleUID: number | null, langCode = "en", trx?: Knex.Transaction): Promise<Row | null> {
+  async find(orgUID: number, transUID: number, moduleUID: number | null, trx?: Knex.Transaction): Promise<Row | null> {
     const k = trx ?? this.read;
-    const useLang = BaseRepository.useLang(langCode);
-    const pick = (translated: string, base: string, alias: string) => k.raw(useLang ? `COALESCE(${translated}, ${base}) AS ${alias}` : `${base} AS ${alias}`);
     const query = k(`${TRANSACTIONS} as Ts`)
       .select(
         "Ts.*",
-        k.raw(useLang ? "COALESCE(CustL.Name, Cust.Name, VendL.Name, Vend.Name) AS PartyName" : "COALESCE(Cust.Name, Vend.Name) AS PartyName"),
-        k.raw(useLang ? "COALESCE(CustL.Area, Cust.Area, VendL.Area, Vend.Area) AS PartyArea" : "COALESCE(Cust.Area, Vend.Area) AS PartyArea"),
+        k.raw("COALESCE(Cust.Name, Vend.Name) AS PartyName"),
+        k.raw("COALESCE(Cust.Area, Vend.Area) AS PartyArea"),
         k.raw("COALESCE(Cust.CountryCode, Vend.CountryCode) AS PartyCountryCode"),
         k.raw("COALESCE(Cust.MobileNumber, Vend.MobileNumber) AS PartyMobile"),
         k.raw("COALESCE(Cust.EmailAddress, Vend.EmailAddress) AS PartyEmail"),
         k.raw("COALESCE(Cust.GSTIN, Vend.GSTIN) AS PartyGSTIN"),
-        pick("BillAddrL.Line1", "BillAddr.Line1", "BillLine1"),
-        pick("BillAddrL.Line2", "BillAddr.Line2", "BillLine2"),
-        pick("BillAddrL.CityText", "BillAddr.CityText", "BillCity"),
-        pick("BillAddrL.StateText", "BillAddr.StateText", "BillState"),
+        "BillAddr.Line1 as BillLine1",
+        "BillAddr.Line2 as BillLine2",
+        "BillAddr.CityText as BillCity",
+        "BillAddr.StateText as BillState",
         "BillAddr.Pincode as BillPincode",
-        pick("ShipAddrL.Line1", "ShipAddr.Line1", "ShipLine1"),
-        pick("ShipAddrL.Line2", "ShipAddr.Line2", "ShipLine2"),
-        pick("ShipAddrL.CityText", "ShipAddr.CityText", "ShipCity"),
-        pick("ShipAddrL.StateText", "ShipAddr.StateText", "ShipState"),
+        "ShipAddr.Line1 as ShipLine1",
+        "ShipAddr.Line2 as ShipLine2",
+        "ShipAddr.CityText as ShipCity",
+        "ShipAddr.StateText as ShipState",
         "ShipAddr.Pincode as ShipPincode",
         "Td.ValidityDays",
         "Td.ValidityDate",
@@ -295,13 +287,6 @@ export class TransactionsRepository extends BaseRepository {
       )
       .where({ "Ts.TransUID": transUID, "Ts.OrgUID": orgUID, "Ts.IsDeleted": 0 });
     if (moduleUID !== null) query.where("Ts.ModuleUID", moduleUID);
-    if (useLang) {
-      query
-        .leftJoin("Customers.CustomersTbl_Lang as CustL", (on) => on.on("CustL.CustomerUID", "Ts.PartyUID").andOnVal("Ts.PartyType", "=", "C").andOnVal("CustL.LangCode", "=", langCode))
-        .leftJoin("Vendors.VendorTbl_Lang as VendL", (on) => on.on("VendL.VendorUID", "Ts.PartyUID").andOnVal("Ts.PartyType", "=", "S").andOnVal("VendL.LangCode", "=", langCode))
-        .leftJoin("Customers.CustAddressTbl_Lang as BillAddrL", (on) => on.on("BillAddrL.CustAddressUID", "BillAddr.CustAddressUID").andOnVal("BillAddrL.LangCode", "=", langCode))
-        .leftJoin("Customers.CustAddressTbl_Lang as ShipAddrL", (on) => on.on("ShipAddrL.CustAddressUID", "ShipAddr.CustAddressUID").andOnVal("ShipAddrL.LangCode", "=", langCode));
-    }
     return (await query.first()) ?? null;
   }
 

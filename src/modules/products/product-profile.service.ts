@@ -14,12 +14,12 @@ export class ProductProfileService {
     private readonly products: ProductsRepository
   ) {}
 
-  async getTab(orgUID: number, productUID: number, tab: string, langCode: string) {
+  async getTab(orgUID: number, productUID: number, tab: string) {
     if (!Number.isInteger(productUID) || productUID <= 0) throw new CiValidationError("Invalid product ID.");
     const name = tab.toLowerCase().replace(/[^a-z]/g, "");
     switch (name) {
       case "overview": {
-        const prod = await this.profile.profile(orgUID, productUID, langCode);
+        const prod = await this.profile.profile(orgUID, productUID);
         if (!prod) throw new CiValidationError("Product not found.");
         return { Tab: name, Data: { Prod: prod, TopCustomers: await this.profile.topCustomers(orgUID, productUID), ProductUID: productUID } };
       }
@@ -27,7 +27,7 @@ export class ProductProfileService {
         return { Tab: name, Rows: await this.profile.transactions(orgUID, productUID) };
       case "stock": {
         const [prod, moves, variants] = await Promise.all([
-          this.profile.profile(orgUID, productUID, langCode),
+          this.profile.profile(orgUID, productUID),
           this.profile.stockMovements(orgUID, productUID),
           this.products.findVariants(orgUID, productUID),
         ]);

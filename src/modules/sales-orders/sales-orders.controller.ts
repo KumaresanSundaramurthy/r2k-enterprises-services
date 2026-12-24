@@ -54,7 +54,7 @@ export class SalesOrdersController {
       "SOAttachments, TransactionCharges; new from fromQuotation: QuotationData, QuotationItems, QuotationAttachments.",
   })
   async getFormData(@Query() dto: SalesOrderFormQueryDto) {
-    return ciSuccess(await this.orders.getFormData(dto.orgId, dto.langCode, postInt(dto, "TransUID"), postInt(dto, "fromQuotation")));
+    return ciSuccess(await this.orders.getFormData(dto.orgId, postInt(dto, "TransUID"), postInt(dto, "fromQuotation")));
   }
 
   @Post("addSalesOrder")

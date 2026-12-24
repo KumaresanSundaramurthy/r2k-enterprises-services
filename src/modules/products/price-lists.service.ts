@@ -65,13 +65,13 @@ export class PriceListsService {
   // getPriceListData
   async getPage(orgUID: number, pageNo: number, dto: PriceListListDto) {
     const rowLimit = await this.orgSettings.resolveRowLimit(orgUID, dto.RowLimit);
-    return this.page(orgUID, pageNo, rowLimit, dto.Filter ?? {}, dto.langCode);
+    return this.page(orgUID, pageNo, rowLimit, dto.Filter ?? {});
   }
 
   // getPriceListForEdit
-  async getForEdit(orgUID: number, priceListUID: number, langCode: string) {
+  async getForEdit(orgUID: number, priceListUID: number) {
     if (priceListUID <= 0) throw new CiValidationError("Invalid price list ID.");
-    const data = await this.priceLists.findForEdit(orgUID, priceListUID, langCode);
+    const data = await this.priceLists.findForEdit(orgUID, priceListUID);
     if (!data) throw new CiValidationError("Price list not found.");
     return { Data: data };
   }
@@ -118,7 +118,6 @@ export class PriceListsService {
 
     await this.cache.refreshPriceList(ctx.orgUID, uid);
     await this.syncHasPriceLists(ctx.orgUID);
-    this.text.scheduleTamil(`price list ${uid}`, names.typed, (name, description) => this.priceLists.saveLangRow(uid, "ta", name, description, ctx.userUID));
     await this.audit.log(ctx, {
       action: isEdit ? "UPDATE" : "CREATE",
       entityType: "PriceList",
@@ -186,13 +185,13 @@ export class PriceListsService {
 
   // The price lists page shown after a change (CI3 _appendPriceListRefresh: PageNo, RowLimit default 10, Filter)
   private async refreshPage(dto: { PageNo?: string | number; RowLimit?: string | number; Filter?: unknown }, orgUID: number) {
-    const page = await this.page(orgUID, Math.max(1, postInt(dto, "PageNo") || 1), postInt(dto, "RowLimit") || 10, toFilter(dto.Filter), "en");
+    const page = await this.page(orgUID, Math.max(1, postInt(dto, "PageNo") || 1), postInt(dto, "RowLimit") || 10, toFilter(dto.Filter));
     return { Data: page.Data, TotalCount: page.TotalCount, PageNo: page.PageNo, RowLimit: page.RowLimit };
   }
 
-  private async page(orgUID: number, pageNo: number, rowLimit: number, filter: PriceListFilterDto, langCode: string) {
+  private async page(orgUID: number, pageNo: number, rowLimit: number, filter: PriceListFilterDto) {
     const page = Math.max(1, pageNo);
-    const result = await this.priceLists.listPaginated(orgUID, page, rowLimit, filter, langCode);
+    const result = await this.priceLists.listPaginated(orgUID, page, rowLimit, filter);
     return { Data: result.rows, TotalCount: result.totalCount, PageNo: page, RowLimit: rowLimit };
   }
 

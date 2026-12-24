@@ -23,13 +23,11 @@ import { PartyDetailsService } from "./party-details/party-details.service";
 import { PdfRendererService } from "./pdf-renderer/pdf-renderer.service";
 import { StockLedgerService } from "./stock-ledger/stock-ledger.service";
 import { TransactionPaymentService } from "./transaction-payment/transaction-payment.service";
-import { TranslationService } from "./translation/translation.service";
 import { VendorBalanceRepository } from "./vendor-balance/vendor-balance.repository";
 import { VendorBalanceService } from "./vendor-balance/vendor-balance.service";
 
 const services = [
   CurlService,
-  TranslationService,
   CacheHelperService,
   CreditSettingsService,
   CustomerBalanceService,

@@ -60,7 +60,7 @@ export class UsersService {
   ) {}
 
   // index — dropdowns, next employee code, stats and the status the page opens with (?status=active …)
-  async getPageData(orgUID: number, callerUID: number, statusSlug: string | undefined, langCode: string) {
+  async getPageData(orgUID: number, callerUID: number, statusSlug: string | undefined) {
     const [roles, departments, designations, nextCode, stats, canSeeSalary, branches] = await Promise.all([
       this.roles.list(orgUID),
       this.profiles.departments(orgUID),
@@ -68,7 +68,7 @@ export class UsersService {
       this.nextEmployeeCode(orgUID),
       this.repo.stats(orgUID),
       this.access.canSeeSalary(orgUID, callerUID),
-      this.branches.listActive(orgUID, langCode),
+      this.branches.listActive(orgUID),
     ]);
     return {
       RolesList: roles,

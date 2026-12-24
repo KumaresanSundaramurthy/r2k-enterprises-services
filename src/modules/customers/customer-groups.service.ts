@@ -21,7 +21,7 @@ export class CustomerGroupsService {
     const rowLimit = await this.orgSettings.resolveRowLimit(orgUID, dto.RowLimit);
     const page = Math.max(1, pageNo);
     const [result, stats] = await Promise.all([
-      this.groups.listPaginated(orgUID, page, rowLimit, dto.Filter ?? {}, dto.langCode),
+      this.groups.listPaginated(orgUID, page, rowLimit, dto.Filter ?? {}),
       this.groups.stats(orgUID),
     ]);
     return { Data: result.rows, TotalCount: result.totalCount, PageNo: page, RowLimit: rowLimit, Stats: stats };
@@ -33,30 +33,30 @@ export class CustomerGroupsService {
   }
 
   // getGroupForModal — group and its members for the edit form (group types come from getGroupTypes).
-  async getForModal(orgUID: number, groupUID: number, langCode: string) {
+  async getForModal(orgUID: number, groupUID: number) {
     const group = await this.requireGroup(orgUID, groupUID);
-    const members = await this.groups.findMembersWithBalance(orgUID, groupUID, langCode);
+    const members = await this.groups.findMembersWithBalance(orgUID, groupUID);
     return { Data: group, Members: members };
   }
 
   // getGroupDetail — group, its members and the combined overview.
-  async getDetail(orgUID: number, groupUID: number, langCode: string) {
+  async getDetail(orgUID: number, groupUID: number) {
     const group = await this.requireGroup(orgUID, groupUID);
     const [members, overview] = await Promise.all([
-      this.groups.findMembersWithBalance(orgUID, groupUID, langCode),
+      this.groups.findMembersWithBalance(orgUID, groupUID),
       this.groups.overview(orgUID, groupUID),
     ]);
     return { Data: group, Members: members, Overview: overview };
   }
 
   // getGroupOutstanding — each member's closing balance.
-  async getOutstanding(orgUID: number, groupUID: number, langCode: string) {
-    return { Data: await this.groups.findMembersWithBalance(orgUID, groupUID, langCode) };
+  async getOutstanding(orgUID: number, groupUID: number) {
+    return { Data: await this.groups.findMembersWithBalance(orgUID, groupUID) };
   }
 
   // getGroupsForDropdown — active groups; also refreshes the Upstash hash the CI3 forms read.
-  async getForDropdown(orgUID: number, langCode: string) {
-    const rows = await this.groups.findActiveForDropdown(orgUID, langCode);
+  async getForDropdown(orgUID: number) {
+    const rows = await this.groups.findActiveForDropdown(orgUID);
     if (rows.length > 0) {
       const org = await this.orgSettings.get(orgUID);
       await this.cacheHelper.replaceCustomerGroups(org.OrgToken, rows);
@@ -65,8 +65,8 @@ export class CustomerGroupsService {
   }
 
   // syncCustomerGroupsCache — rebuilds {org}-customer-groups from the active groups
-  async syncCache(orgUID: number, langCode: string) {
-    const rows = await this.groups.findActiveForDropdown(orgUID, langCode);
+  async syncCache(orgUID: number) {
+    const rows = await this.groups.findActiveForDropdown(orgUID);
     if (rows.length === 0) throw new CiValidationError("No active customer groups found.");
     const org = await this.orgSettings.get(orgUID);
     await this.cacheHelper.replaceCustomerGroups(org.OrgToken, rows);

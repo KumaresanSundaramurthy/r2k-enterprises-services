@@ -1,7 +1,7 @@
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { Transform, Type } from "class-transformer";
-import { IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Max, Min, ValidateNested } from "class-validator";
-import { OrgLangContextDto } from "../../../core/dto/org-context.dto";
+import { IsArray, IsIn, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from "class-validator";
+import { OrgContextDto } from "../../../core/dto/org-context.dto";
 import { toArray, toJsonObject, toOptionalNumber } from "../../../core/dto/transforms";
 
 // Filter keys are the same as the CI3 vendor list posts (Filter[...]).
@@ -68,14 +68,10 @@ export class VendorListDto {
   @ValidateNested()
   Filter?: VendorListFilterDto;
 
-  @ApiPropertyOptional({ example: "en", description: "UI language code; 'en' (default) returns the base text" })
-  @IsOptional()
-  @Matches(/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/, { message: "langCode must be a language code such as 'en' or 'ta'" })
-  langCode: string = "en";
 }
 
 // getVendorSearchList — vendor picker of the purchase forms
-export class VendorSearchListDto extends OrgLangContextDto {
+export class VendorSearchListDto extends OrgContextDto {
   @ApiPropertyOptional({ default: 1 })
   @IsOptional()
   @Type(() => Number)
@@ -98,7 +94,7 @@ export class VendorSearchListDto extends OrgLangContextDto {
 }
 
 // searchVendors — group form typeahead
-export class SearchVendorsDto extends OrgLangContextDto {
+export class SearchVendorsDto extends OrgContextDto {
   @ApiPropertyOptional({ description: "Typeahead text (Name, MobileNumber or Area)" })
   @IsOptional()
   @IsString()

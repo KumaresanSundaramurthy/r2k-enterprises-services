@@ -60,4 +60,23 @@ export class DataImportRepository extends BaseRepository {
   async productExists(orgUID: number, name: string): Promise<boolean> {
     return !!(await this.read("Products.ProductTbl").where({ OrgUID: orgUID, ItemName: name, IsDeleted: 0 }).first());
   }
+
+  async findCategoryByName(orgUID: number, name: string): Promise<number | null> {
+    const row = await this.read("Products.CategoryTbl").select("CategoryUID").where({ OrgUID: orgUID, Name: name, IsActive: 1 }).first();
+    return row ? Number(row.CategoryUID) : null;
+  }
+
+  async findUnitByName(name: string): Promise<number | null> {
+    const row = await this.read("Global.PrimaryUnitTbl").select("PrimaryUnitUID").where({ IsActive: 1, IsDeleted: 0 }).andWhere(function () {
+      this.where("Name", name).orWhere("ShortName", name);
+    }).first();
+    return row ? Number(row.PrimaryUnitUID) : null;
+  }
+
+  async findTaxByPercentage(percentage: string): Promise<number | null> {
+    const pct = Number(percentage);
+    if (isNaN(pct)) return null;
+    const row = await this.read("Global.TaxDetailsTbl").select("TaxDetailsUID").where({ Percentage: pct, IsActive: 1, IsDeleted: 0 }).first();
+    return row ? Number(row.TaxDetailsUID) : null;
+  }
 }

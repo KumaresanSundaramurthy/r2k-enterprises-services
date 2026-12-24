@@ -34,11 +34,11 @@ export class QuotationsService {
    * create / edit form data. New: optionally pre-filled from another quotation (FromQuotation → CloneData,
    * CloneItems). Edit: the quotation, its lines, the customer's address, files and charges.
    */
-  async getFormData(orgUID: number, langCode: string, transUID: number, fromQuotationUID: number) {
+  async getFormData(orgUID: number, transUID: number, fromQuotationUID: number) {
     if (transUID > 0) {
       const [basics, quotation] = await Promise.all([
-        this.engine.formBasics(QUOTATION, orgUID, langCode),
-        this.engine.document(QUOTATION, orgUID, transUID, langCode),
+        this.engine.formBasics(QUOTATION, orgUID),
+        this.engine.document(QUOTATION, orgUID, transUID),
       ]);
       const validityDays = basics.QuotValidityDays >= 1 ? basics.QuotValidityDays : 7;
       const defaults = { DefaultValidityDays: validityDays, DefaultValidityDate: addDays(todayDate(), validityDays) };
@@ -46,12 +46,12 @@ export class QuotationsService {
         this.engine.items(orgUID, transUID),
         this.engine.attachmentsOf(orgUID, transUID),
         this.engine.chargesOf(orgUID, transUID),
-        this.engine.customerAddress(Number(quotation.PartyUID), langCode),
+        this.engine.customerAddress(Number(quotation.PartyUID)),
       ]);
       return { ...basics, ...defaults, QuotData: quotation, QuotItems: items, CustAddr: address, QuotAttachments: files, TransactionCharges: charges, IsEditMode: true };
     }
     const [basics, clone] = await Promise.all([
-      this.engine.formBasics(QUOTATION, orgUID, langCode),
+      this.engine.formBasics(QUOTATION, orgUID),
       fromQuotationUID > 0 ? this.engine.document(QUOTATION, orgUID, fromQuotationUID).catch(() => null) : Promise.resolve(null),
     ]);
     const validityDays = basics.QuotValidityDays >= 1 ? basics.QuotValidityDays : 7;

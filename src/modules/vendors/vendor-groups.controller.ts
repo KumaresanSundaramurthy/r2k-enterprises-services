@@ -2,7 +2,7 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, U
 import { ApiBearerAuth, ApiExcludeEndpoint, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 import { Request } from "express";
 import { CiJwtGuard } from "../../common/guards/ci-jwt.guard";
-import { OrgContextDto, OrgLangContextDto } from "../../core/dto/org-context.dto";
+import { OrgContextDto } from "../../core/dto/org-context.dto";
 import { writeContext } from "../../core/request/write-context";
 import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess } from "../../core/response/ci-response";
@@ -26,21 +26,21 @@ export class VendorGroupsController {
   @Get("getGroupsData/:pageNo")
   @ApiParam({ name: "pageNo", description: "1-based page number (0 or invalid = 1)" })
   @ApiOperation({ summary: "Vendor group list page (Data, TotalCount, PageNo, RowLimit, Stats)" })
-  // Argument order sets the Swagger parameter order: orgId, pageNo, RowLimit, Filter, langCode
+  // Argument order sets the Swagger parameter order: orgId, pageNo, RowLimit, Filter
   async getGroupsData(@Query() org: OrgContextDto, @Param("pageNo") pageNo: string, @Query() dto: VendorGroupListDto) {
     return ciSuccess(await this.groupsService.getPage(org.orgId, Number(pageNo) || 1, dto));
   }
 
   @Get("getGroupForModal/:groupUID")
   @ApiOperation({ summary: "Group with members (edit form)" })
-  async getGroupForModal(@Param("groupUID") groupUID: string, @Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.groupsService.getForModal(dto.orgId, Number(groupUID), dto.langCode));
+  async getGroupForModal(@Param("groupUID") groupUID: string, @Query() dto: OrgContextDto) {
+    return ciSuccess(await this.groupsService.getForModal(dto.orgId, Number(groupUID)));
   }
 
   @Get("getGroupDetail/:groupUID")
   @ApiOperation({ summary: "Group with members and overview totals" })
-  async getGroupDetail(@Param("groupUID") groupUID: string, @Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.groupsService.getDetail(dto.orgId, Number(groupUID), dto.langCode));
+  async getGroupDetail(@Param("groupUID") groupUID: string, @Query() dto: OrgContextDto) {
+    return ciSuccess(await this.groupsService.getDetail(dto.orgId, Number(groupUID)));
   }
 
   @Get("getGroupTypes")
@@ -58,8 +58,8 @@ export class VendorGroupsController {
   @Post("syncVendorGroupsCache")
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ summary: "Rebuild the Upstash vendor-groups cache from the active groups (Message, Count)" })
-  async syncVendorGroupsCache(@Body() dto: OrgLangContextDto) {
-    return ciSuccess(await this.groupsService.syncCache(dto.orgId, dto.langCode));
+  async syncVendorGroupsCache(@Body() dto: OrgContextDto) {
+    return ciSuccess(await this.groupsService.syncCache(dto.orgId));
   }
 
   @Post("addGroupData")
@@ -94,7 +94,7 @@ export class VendorGroupsController {
 
   @Get("getGroupsForDropdown")
   @ApiExcludeEndpoint()
-  async getGroupsForDropdown(@Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.groupsService.getForDropdown(dto.orgId, dto.langCode));
+  async getGroupsForDropdown(@Query() dto: OrgContextDto) {
+    return ciSuccess(await this.groupsService.getForDropdown(dto.orgId));
   }
 }

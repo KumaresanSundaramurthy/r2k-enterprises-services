@@ -8,7 +8,6 @@ import { CustomerGroupWriteService } from "./customer-group-write.service";
 import { CustomerGroupsController } from "./customer-groups.controller";
 import { CustomerGroupsRepository } from "./customer-groups.repository";
 import { CustomerGroupsService } from "./customer-groups.service";
-import { CustomerTranslationService } from "./customer-translation.service";
 import { CustomerWriteService } from "./customer-write.service";
 import { CustomersController } from "./customers.controller";
 import { CustomersRepository } from "./customers.repository";
@@ -24,7 +23,6 @@ import { CustomersService } from "./customers.service";
     CustomerCacheService,
     CustomerExportService,
     CustomerAttachmentService,
-    CustomerTranslationService,
     CustomersRepository,
     CustomerGroupsService,
     CustomerGroupWriteService,

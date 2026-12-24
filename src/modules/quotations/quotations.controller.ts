@@ -58,7 +58,7 @@ export class QuotationsController {
       "edit (TransUID): QuotData, QuotItems, CustAddr, QuotAttachments, TransactionCharges; new from fromQuotation: CloneData, CloneItems.",
   })
   async getFormData(@Query() dto: QuotationFormQueryDto) {
-    return ciSuccess(await this.quotations.getFormData(dto.orgId, dto.langCode, postInt(dto, "TransUID"), postInt(dto, "fromQuotation")));
+    return ciSuccess(await this.quotations.getFormData(dto.orgId, postInt(dto, "TransUID"), postInt(dto, "fromQuotation")));
   }
 
   @Post("addQuotation")

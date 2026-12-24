@@ -133,8 +133,8 @@ export class InventoryService {
   }
 
   // searchProducts — for the timeline's item filter
-  async searchProducts(orgUID: number, term: string, langCode: string) {
-    return { Products: await this.repo.searchProducts(orgUID, term.trim(), langCode) };
+  async searchProducts(orgUID: number, term: string) {
+    return { Products: await this.repo.searchProducts(orgUID, term.trim()) };
   }
 
   // export — the filtered list as CSV, Excel or printable HTML

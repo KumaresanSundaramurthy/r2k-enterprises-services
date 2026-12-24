@@ -15,9 +15,9 @@ export class TransactionSearchService {
   ) {}
 
   // searchVendors — select2 rows (20 vendors) with the closing balance
-  async vendorList(orgUID: number, term: string, langCode: string) {
+  async vendorList(orgUID: number, term: string) {
     const filter = Object.assign(new VendorListFilterDto(), term.trim() ? { SearchAllData: term.trim() } : {});
-    const { rows } = await this.vendors.listPaginated(orgUID, 1, 20, filter, langCode);
+    const { rows } = await this.vendors.listPaginated(orgUID, 1, 20, filter);
     return {
       Lists: rows.map((row) => ({
         id: Number(row.VendorUID),
@@ -32,8 +32,8 @@ export class TransactionSearchService {
   }
 
   // searchCustomers — select2 rows with balance and (shipping, else billing) address
-  async customers(orgUID: number, term: string, langCode: string) {
-    const rows = await this.lookups.searchCustomers(orgUID, term.trim(), langCode);
+  async customers(orgUID: number, term: string) {
+    const rows = await this.lookups.searchCustomers(orgUID, term.trim());
     return {
       Lists: rows.map((row) => ({
         id: row.CustomerUID,
@@ -48,8 +48,8 @@ export class TransactionSearchService {
   }
 
   // searchTransProducts — the selling price is tax-inclusive: unitPrice is the price before tax
-  async products(orgUID: number, term: string, categoryUID: number, langCode: string) {
-    const rows = await this.lookups.searchProducts(orgUID, term.trim(), categoryUID, langCode);
+  async products(orgUID: number, term: string, categoryUID: number) {
+    const rows = await this.lookups.searchProducts(orgUID, term.trim(), categoryUID);
     return {
       Lists: rows.map((row) => {
         const selling = num(row.SellingPrice);

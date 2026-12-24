@@ -8,16 +8,6 @@ import { Row } from "./products.repository";
 
 export type AttachmentEntity = "Product" | "Category" | "Brand";
 
-// One translated name + description row (CategoryTbl_Lang, BrandTbl_Lang, SizeTbl_Lang)
-interface LangTable {
-  table: string;
-  key: string;
-  nameColumn: string;
-}
-export const CATEGORY_LANG: LangTable = { table: "Products.CategoryTbl_Lang", key: "CategoryUID", nameColumn: "Name" };
-export const BRAND_LANG: LangTable = { table: "Products.BrandTbl_Lang", key: "BrandUID", nameColumn: "BrandName" };
-export const SIZE_LANG: LangTable = { table: "Products.SizeTbl_Lang", key: "SizeUID", nameColumn: "Name" };
-
 const SIZE_COLUMNS = ["SizeCode", "Length", "Width", "Height", "Depth", "Diameter", "Thickness", "Weight", "DimensionUOM", "WeightUOM"];
 
 /**
@@ -33,16 +23,15 @@ export class ProductMastersRepository extends BaseRepository {
   // ── Categories ────────────────────────────────────────────────────────────
 
   // getCategoryListPaginated — active categories with their product count and image gallery
-  async listCategories(orgUID: number, pageNo: number, limit: number, filter: CategoryListFilterDto, langCode: string) {
+  async listCategories(orgUID: number, pageNo: number, limit: number, filter: CategoryListFilterDto) {
     const base = (query: Knex.QueryBuilder) => this.applyNamedFilters(query, "Category", ["Category.Name", "Category.Description"], filter, orgUID, "CategoryUID");
     const countRow = await base(this.read("Products.CategoryTbl as Category").count({ cnt: "Category.CategoryUID" }).where({ "Category.IsActive": 1 })).first();
 
-    const useLang = BaseRepository.useLang(langCode);
     const query = this.read("Products.CategoryTbl as Category")
       .select(
         "Category.CategoryUID as CategoryUID",
-        this.langColumn(useLang, "CL.Name", "Category.Name", "Name"),
-        this.langColumn(useLang, "CL.Description", "Category.Description", "Description"),
+        "Category.Name as Name",
+        "Category.Description as Description",
         "Category.UpdatedOn as UpdatedOn",
         this.read.raw("CONCAT(??, ' ', ??) AS ??", ["User.FirstName", "User.LastName", "UpdatedBy"]),
         this.read.raw("COUNT(CASE WHEN ?? = 0 AND ?? = 1 THEN 1 END) AS ??", ["Products.IsDeleted", "Products.IsActive", "ProductCount"])
@@ -53,11 +42,6 @@ export class ProductMastersRepository extends BaseRepository {
       .groupBy("Category.CategoryUID")
       .limit(limit)
       .offset(BaseRepository.offset(pageNo, limit));
-    if (useLang) {
-      query.leftJoin("Products.CategoryTbl_Lang as CL", (on) => {
-        on.on("CL.CategoryUID", "Category.CategoryUID").andOnVal("CL.LangCode", "=", langCode);
-      });
-    }
     base(query);
     this.applyNameSort(query, "Category.Name", filter.NameSorting, "Category.CategoryUID");
     const rows: Row[] = await query;
@@ -66,25 +50,19 @@ export class ProductMastersRepository extends BaseRepository {
   }
 
   // getCategoriesDetails — active categories of the organisation (one, or all)
-  async findCategories(orgUID: number, langCode: string, categoryUID = 0): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
+  async findCategories(orgUID: number, categoryUID = 0): Promise<Row[]> {
     const query = this.read("Products.CategoryTbl as Category")
       .select(
         "Category.CategoryUID as CategoryUID",
         "Category.OrgUID as OrgUID",
-        this.langColumn(useLang, "CL.Name", "Category.Name", "Name"),
-        this.langColumn(useLang, "CL.Description", "Category.Description", "Description"),
+        "Category.Name as Name",
+        "Category.Description as Description",
         "Category.CreatedOn as CreatedOn",
         "Category.UpdatedOn as UpdatedOn"
       )
       .where({ "Category.OrgUID": orgUID, "Category.IsDeleted": 0, "Category.IsActive": 1 })
       .orderBy("Category.CategoryUID", "asc");
     if (categoryUID > 0) query.where("Category.CategoryUID", categoryUID);
-    if (useLang) {
-      query.leftJoin("Products.CategoryTbl_Lang as CL", (on) => {
-        on.on("CL.CategoryUID", "Category.CategoryUID").andOnVal("CL.LangCode", "=", langCode);
-      });
-    }
     return query;
   }
 
@@ -100,18 +78,17 @@ export class ProductMastersRepository extends BaseRepository {
   // ── Brands ────────────────────────────────────────────────────────────────
 
   // getBrandListPaginated — active brands with the number of products using them and their image gallery
-  async listBrands(orgUID: number, pageNo: number, limit: number, filter: CategoryListFilterDto, langCode: string) {
+  async listBrands(orgUID: number, pageNo: number, limit: number, filter: CategoryListFilterDto) {
     const base = (query: Knex.QueryBuilder) =>
       this.applyNamedFilters(query, "Brand", ["Brand.BrandName", "Brand.BrandCode", "Brand.Description"], filter, orgUID, "BrandUID");
     const countRow = await base(this.read("Products.BrandTbl as Brand").count({ cnt: "Brand.BrandUID" }).where({ "Brand.IsActive": 1 })).first();
 
-    const useLang = BaseRepository.useLang(langCode);
     const query = this.read("Products.BrandTbl as Brand")
       .select(
         "Brand.BrandUID as BrandUID",
-        this.langColumn(useLang, "BL.BrandName", "Brand.BrandName", "BrandName"),
+        "Brand.BrandName as BrandName",
         "Brand.BrandCode as BrandCode",
-        this.langColumn(useLang, "BL.Description", "Brand.Description", "Description"),
+        "Brand.Description as Description",
         "Brand.UpdatedOn as UpdatedOn",
         this.read.raw("CONCAT(??, ' ', ??) AS ??", ["User.FirstName", "User.LastName", "UpdatedBy"]),
         this.read.raw(
@@ -122,11 +99,6 @@ export class ProductMastersRepository extends BaseRepository {
       .where({ "Brand.IsActive": 1 })
       .limit(limit)
       .offset(BaseRepository.offset(pageNo, limit));
-    if (useLang) {
-      query.leftJoin("Products.BrandTbl_Lang as BL", (on) => {
-        on.on("BL.BrandUID", "Brand.BrandUID").andOnVal("BL.LangCode", "=", langCode);
-      });
-    }
     base(query);
     this.applyNameSort(query, "Brand.BrandName", filter.NameSorting, "Brand.BrandUID");
     const rows: Row[] = await query;
@@ -177,7 +149,7 @@ export class ProductMastersRepository extends BaseRepository {
   // ── Sizes ─────────────────────────────────────────────────────────────────
 
   // getSizeListPaginated — active sizes with the number of products using them
-  async listSizes(orgUID: number, pageNo: number, limit: number, filter: SizeListFilterDto, langCode: string) {
+  async listSizes(orgUID: number, pageNo: number, limit: number, filter: SizeListFilterDto) {
     const base = (query: Knex.QueryBuilder) => {
       query.where({ "Size.OrgUID": orgUID, "Size.IsActive": 1 });
       if (filter.SearchAllData !== undefined) query.where("Size.Name", "like", BaseRepository.likePattern(filter.SearchAllData));
@@ -186,13 +158,12 @@ export class ProductMastersRepository extends BaseRepository {
     };
     const countRow = await base(this.read("Products.SizeTbl as Size").count({ cnt: "Size.SizeUID" })).first();
 
-    const useLang = BaseRepository.useLang(langCode);
     const query = this.read("Products.SizeTbl as Size")
       .select(
         "Size.SizeUID as SizeUID",
-        this.langColumn(useLang, "SZ.Name", "Size.Name", "SizeName"),
+        "Size.Name as SizeName",
         ...SIZE_COLUMNS.map((column) => `Size.${column} as ${column}`),
-        this.langColumn(useLang, "SZ.Description", "Size.Description", "Description"),
+        "Size.Description as Description",
         "Size.UpdatedOn as UpdatedOn",
         this.read.raw("CONCAT(COALESCE(??, ''), ' ', COALESCE(??, '')) AS ??", ["User.FirstName", "User.LastName", "UpdatedBy"]),
         this.read.raw(
@@ -202,11 +173,6 @@ export class ProductMastersRepository extends BaseRepository {
       .leftJoin("Users.UserTbl as User", "User.UserUID", "Size.UpdatedBy")
       .limit(limit)
       .offset(BaseRepository.offset(pageNo, limit));
-    if (useLang) {
-      query.leftJoin("Products.SizeTbl_Lang as SZ", (on) => {
-        on.on("SZ.SizeUID", "Size.SizeUID").andOnVal("SZ.LangCode", "=", langCode);
-      });
-    }
     base(query);
     this.applyNameSort(query, "Size.Name", filter.NameSorting, "Size.SizeUID");
     return { rows: (await query) as Row[], totalCount: toInt(countRow?.cnt) };
@@ -249,14 +215,6 @@ export class ProductMastersRepository extends BaseRepository {
 
   async updateSizes(orgUID: number, sizeUIDs: number[], data: Record<string, unknown>): Promise<number> {
     return this.writer()("Products.SizeTbl").where({ OrgUID: orgUID }).whereIn("SizeUID", sizeUIDs).update(data);
-  }
-
-  // saveCatgLangRow / saveBrandLangRow / saveSizeLangRow
-  async saveLangRow(table: LangTable, uid: number, langCode: string, name: string | null, description: string | null, userUID: number): Promise<void> {
-    await this.writer()(table.table)
-      .insert({ [table.key]: uid, LangCode: langCode, [table.nameColumn]: name, Description: description, CreatedBy: userUID, UpdatedBy: userUID })
-      .onConflict([table.key, "LangCode"])
-      .merge([table.nameColumn, "Description", "UpdatedBy"]);
   }
 
   // ── Attachments (Products.EntityAttachmentsTbl) ───────────────────────────

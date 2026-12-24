@@ -76,12 +76,11 @@ export class ExportsService {
     if (!config) throw new ExportRequestError("Export config not found for this module.", 404);
 
     const settings = await this.orgSettings.get(request.orgUID);
-    const [header, langCode, dateFormat] = await Promise.all([
+    const [header, dateFormat] = await Promise.all([
       this.orgSettings.getHeader(request.orgUID),
-      this.repo.userLanguage(request.orgUID, request.userUID),
       this.repo.listDateFormat(request.orgUID),
     ]);
-    const rows = this.withComputedColumns(request.moduleUID, await this.fetchRows(request, langCode));
+    const rows = this.withComputedColumns(request.moduleUID, await this.fetchRows(request));
 
     const logoUrl = String(header?.Logo ?? "");
     const orgLogo = (format === "print" || format === "pdf" || format === "excel") && logoUrl ? await ExportsService.inlineImage(logoUrl) : undefined;
@@ -112,22 +111,22 @@ export class ExportsService {
   }
 
   // _fetchRows — the page's own list query with its filters. Document lists stay in the user's branch, like the list.
-  private async fetchRows(request: ExportRequest, langCode: string): Promise<Row[]> {
+  private async fetchRows(request: ExportRequest): Promise<Row[]> {
     const { orgUID, moduleUID, filter } = request;
     if (moduleUID < 200) return this.transactions.exportRows(orgUID, moduleUID, { ...(filter as TransFilter), BranchUID: request.branchUID });
     switch (moduleUID) {
       case 201: {
-        const result = await this.customers.listPaginated(orgUID, 1, 0, plainToInstance(CustomerListFilterDto, filter), langCode);
+        const result = await this.customers.listPaginated(orgUID, 1, 0, plainToInstance(CustomerListFilterDto, filter));
         return result.rows.map((row) => ({ ...row, CustName: row.Name ?? "" }));
       }
       case 202: {
-        const result = await this.vendors.listPaginated(orgUID, 1, 0, plainToInstance(VendorListFilterDto, filter), langCode);
+        const result = await this.vendors.listPaginated(orgUID, 1, 0, plainToInstance(VendorListFilterDto, filter));
         return result.rows.map((row) => ({ ...row, VendName: row.Name ?? "" }));
       }
       case 203:
-        return this.repo.products(orgUID, langCode);
+        return this.repo.products(orgUID);
       case 204:
-        return this.repo.customerGroups(orgUID, filter as GroupExportFilter, langCode);
+        return this.repo.customerGroups(orgUID, filter as GroupExportFilter);
       case 700:
         return this.activity.logs(orgUID, filter as AuditFilter, AUDIT_EXPORT_LIMIT, 0);
       default:

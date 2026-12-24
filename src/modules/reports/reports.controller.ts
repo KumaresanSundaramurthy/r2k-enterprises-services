@@ -264,19 +264,19 @@ export class ReportsController {
   @Get("getCustomerOutstandingData")
   @ApiOperation({ summary: "Customers with open invoices: CustomerUID, CustomerName, MobileNumber, Area, InvoiceCount, TotalBilled, TotalPaid, TotalOutstanding (max 500)" })
   async getCustomerOutstandingData(@Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.reports.outstanding(dto.orgId, "C", dto.langCode));
+    return ciSuccess(await this.reports.outstanding(dto.orgId, "C"));
   }
 
   @Get("getSupplierOutstandingData")
   @ApiOperation({ summary: "Suppliers with open purchase bills: VendorUID, VendorName, MobileNumber, Area, BillCount, TotalBilled, TotalPaid, TotalOutstanding (max 500)" })
   async getSupplierOutstandingData(@Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.reports.outstanding(dto.orgId, "S", dto.langCode));
+    return ciSuccess(await this.reports.outstanding(dto.orgId, "S"));
   }
 
   @Get("getCustomerAgeingData")
   @ApiOperation({ summary: "Customer ageing: TotalOutstanding and Bucket0_30 / 31_60 / 61_90 / 91_120 / 120Plus by invoice age (max 500)" })
   async getCustomerAgeingData(@Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.reports.customerAgeing(dto.orgId, dto.langCode));
+    return ciSuccess(await this.reports.customerAgeing(dto.orgId));
   }
 
   @Get("getCustomerLedgerData")

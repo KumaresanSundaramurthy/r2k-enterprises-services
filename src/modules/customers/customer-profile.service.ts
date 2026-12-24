@@ -35,12 +35,12 @@ export class CustomerProfileService {
     private readonly orgSettings: OrgSettingsService
   ) {}
 
-  async getTab(orgUID: number, customerUID: number, tab: string, langCode: string) {
-    const customer = await this.requireCustomer(orgUID, customerUID, "Invalid customer ID.", langCode);
+  async getTab(orgUID: number, customerUID: number, tab: string) {
+    const customer = await this.requireCustomer(orgUID, customerUID, "Invalid customer ID.");
     const name = tab.toLowerCase().replace(/[^a-z]/g, "") as ProfileTab;
     switch (name) {
       case "overview":
-        return { Tab: name, Data: await this.overview(orgUID, customerUID, customer, langCode) };
+        return { Tab: name, Data: await this.overview(orgUID, customerUID, customer) };
       case "transactions":
         return { Tab: name, Data: { TxData: await this.transactions(orgUID, customerUID) } };
       case "statement":
@@ -53,17 +53,17 @@ export class CustomerProfileService {
   }
 
   // getCustomerStatementTab — the statement for a custom date range (defaults to the current month)
-  async getStatement(orgUID: number, customerUID: number, fromDate: string | undefined, toDate: string | undefined, langCode: string) {
+  async getStatement(orgUID: number, customerUID: number, fromDate: string | undefined, toDate: string | undefined) {
     const from = fromDate || monthStartDate(0);
     const to = toDate || monthEndDate(0);
     if (!DATE_YMD.test(from) || !DATE_YMD.test(to)) throw new CiValidationError("Dates must be in YYYY-MM-DD format.");
-    const customer = await this.requireCustomer(orgUID, customerUID, "Invalid customer.", langCode);
+    const customer = await this.requireCustomer(orgUID, customerUID, "Invalid customer.");
     return { Data: await this.statementData(orgUID, customerUID, customer, from, to) };
   }
 
-  private async overview(orgUID: number, customerUID: number, customer: Row, langCode: string) {
+  private async overview(orgUID: number, customerUID: number, customer: Row) {
     const [addresses, summary, totalReceived, monthlySales, groupMembership, openingBal, cogs] = await Promise.all([
-      this.customers.findAddresses(customerUID, langCode),
+      this.customers.findAddresses(customerUID),
       this.profile.financialSummary(orgUID, customerUID),
       this.customerBalance.totalReceived(orgUID, customerUID),
       this.profile.monthlySales(orgUID, customerUID),
@@ -139,9 +139,9 @@ export class CustomerProfileService {
     return { Cust: customer, Statement: statement, OpeningBal: openingBal, FromDate: fromDate, ToDate: toDate, OrgInfo: orgInfo };
   }
 
-  private async requireCustomer(orgUID: number, customerUID: number, invalidMessage: string, langCode: string): Promise<Row> {
+  private async requireCustomer(orgUID: number, customerUID: number, invalidMessage: string): Promise<Row> {
     if (!Number.isInteger(customerUID) || customerUID <= 0) throw new CiValidationError(invalidMessage);
-    const customer = await this.customers.findDetail(orgUID, customerUID, langCode);
+    const customer = await this.customers.findDetail(orgUID, customerUID);
     if (!customer) throw new CiValidationError("Customer not found.");
     return customer;
   }

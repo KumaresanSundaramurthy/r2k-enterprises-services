@@ -59,18 +59,18 @@ export class SalesReturnsService {
   }
 
   // create / edit form data; edit adds the return, its lines, charges, serials and files
-  async getFormData(orgUID: number, langCode: string, transUID: number) {
+  async getFormData(orgUID: number, transUID: number) {
     if (transUID <= 0) {
       const [basics, paymentTypes, banks] = await Promise.all([
-        this.engine.formBasics(SALES_RETURN, orgUID, langCode, "list"),
+        this.engine.formBasics(SALES_RETURN, orgUID, "list"),
         this.paymentLookups.paymentTypes(),
         this.paymentLookups.bankAccounts(orgUID),
       ]);
       return { ...basics, PaymentTypes: paymentTypes, BankAccounts: banks, TransactionCharges: [], IsEditMode: false };
     }
     const [basics, ret, items, charges, serials, files] = await Promise.all([
-      this.engine.formBasics(SALES_RETURN, orgUID, langCode, "list"),
-      this.engine.document(SALES_RETURN, orgUID, transUID, langCode),
+      this.engine.formBasics(SALES_RETURN, orgUID, "list"),
+      this.engine.document(SALES_RETURN, orgUID, transUID),
       this.engine.items(orgUID, transUID),
       this.engine.chargesOf(orgUID, transUID),
       this.serials.grouped(orgUID, transUID, "SalesReturn"),
@@ -499,7 +499,7 @@ export class SalesReturnsService {
     const repo = this.payments.repo;
     for (const credit of await repo.creditPaymentsByNumber(trx, ctx.orgUID, number)) {
       await repo.updatePayment(trx, ctx.orgUID, Number(credit.PaymentUID), { IsDeleted: 1, IsActive: 0, UpdatedBy: ctx.userUID });
-      const invoice = await this.reads.find(ctx.orgUID, Number(credit.TransUID), INVOICE.moduleUID, "en", trx);
+      const invoice = await this.reads.find(ctx.orgUID, Number(credit.TransUID), INVOICE.moduleUID, trx);
       if (!invoice) continue;
       const net = Number(invoice.NetAmount) || 0;
       const paid = Math.max(0, round((Number(invoice.PaidAmount) || 0) - (Number(credit.Amount) || 0)));

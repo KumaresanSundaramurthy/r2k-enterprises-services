@@ -338,13 +338,13 @@ export class ReportsService {
   }
 
   // getCustomerOutstandingData / getSupplierOutstandingData — parties with open invoices / bills
-  async outstanding(orgUID: number, party: "C" | "S", langCode: string) {
-    return ReportsService.ok(await this.repo.outstanding(orgUID, party, langCode));
+  async outstanding(orgUID: number, party: "C" | "S") {
+    return ReportsService.ok(await this.repo.outstanding(orgUID, party));
   }
 
   // getCustomerAgeingData — open invoice balances in age buckets
-  async customerAgeing(orgUID: number, langCode: string) {
-    return ReportsService.ok(await this.repo.outstanding(orgUID, "C", langCode, true));
+  async customerAgeing(orgUID: number) {
+    return ReportsService.ok(await this.repo.outstanding(orgUID, "C", true));
   }
 
   // get{Customer,Supplier}LedgerData — the range's entries plus the opening balance before it
@@ -687,7 +687,7 @@ export class ReportsService {
 
   async exportCustomerOutstanding(orgUID: number, type: ExportType): Promise<ExportResult> {
     const [rows, settings, org] = await Promise.all([
-      this.repo.outstanding(orgUID, "C", "en"),
+      this.repo.outstanding(orgUID, "C"),
       this.orgSettings.get(orgUID),
       this.orgSettings.getHeader(orgUID),
     ]);
@@ -705,7 +705,7 @@ export class ReportsService {
 
   async exportSupplierOutstanding(orgUID: number, type: ExportType): Promise<ExportResult> {
     const [rows, settings, org] = await Promise.all([
-      this.repo.outstanding(orgUID, "S", "en"),
+      this.repo.outstanding(orgUID, "S"),
       this.orgSettings.get(orgUID),
       this.orgSettings.getHeader(orgUID),
     ]);
@@ -723,7 +723,7 @@ export class ReportsService {
 
   async exportCustomerAgeing(orgUID: number, type: ExportType): Promise<ExportResult> {
     const [rows, settings, org] = await Promise.all([
-      this.repo.outstanding(orgUID, "C", "en", true),
+      this.repo.outstanding(orgUID, "C", true),
       this.orgSettings.get(orgUID),
       this.orgSettings.getHeader(orgUID),
     ]);

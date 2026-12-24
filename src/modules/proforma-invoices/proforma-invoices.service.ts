@@ -30,19 +30,19 @@ export class ProformaInvoicesService {
   }
 
   // create / edit form data (edit: PFData, PFItems, CustAddr, PFAttachments, TransactionCharges)
-  async getFormData(orgUID: number, langCode: string, transUID: number) {
+  async getFormData(orgUID: number, transUID: number) {
     if (transUID <= 0) {
-      const basics = await this.engine.formBasics(PROFORMA_INVOICE, orgUID, langCode, "list");
+      const basics = await this.engine.formBasics(PROFORMA_INVOICE, orgUID, "list");
       return { ...basics, TransactionCharges: [], IsEditMode: false };
     }
     const [basics, proforma, items, files, charges] = await Promise.all([
-      this.engine.formBasics(PROFORMA_INVOICE, orgUID, langCode, "list"),
-      this.engine.document(PROFORMA_INVOICE, orgUID, transUID, langCode),
+      this.engine.formBasics(PROFORMA_INVOICE, orgUID, "list"),
+      this.engine.document(PROFORMA_INVOICE, orgUID, transUID),
       this.engine.items(orgUID, transUID),
       this.engine.attachmentsOf(orgUID, transUID),
       this.engine.chargesOf(orgUID, transUID),
     ]);
-    const address = await this.engine.customerAddress(Number(proforma.PartyUID), langCode);
+    const address = await this.engine.customerAddress(Number(proforma.PartyUID));
     return { ...basics, PFData: proforma, PFItems: items, CustAddr: address, PFAttachments: files, TransactionCharges: charges, IsEditMode: true };
   }
 

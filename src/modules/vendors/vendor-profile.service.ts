@@ -35,12 +35,12 @@ export class VendorProfileService {
     private readonly orgSettings: OrgSettingsService
   ) {}
 
-  async getTab(orgUID: number, vendorUID: number, tab: string, langCode: string) {
-    const vendor = await this.requireVendor(orgUID, vendorUID, "Invalid vendor ID.", langCode);
+  async getTab(orgUID: number, vendorUID: number, tab: string) {
+    const vendor = await this.requireVendor(orgUID, vendorUID, "Invalid vendor ID.");
     const name = tab.toLowerCase().replace(/[^a-z]/g, "") as VendorProfileTab;
     switch (name) {
       case "overview":
-        return { Tab: name, Data: await this.overview(orgUID, vendorUID, vendor, langCode) };
+        return { Tab: name, Data: await this.overview(orgUID, vendorUID, vendor) };
       case "transactions":
         return { Tab: name, Data: { TxData: await this.transactions(orgUID, vendorUID), VendorUID: vendorUID } };
       case "statement":
@@ -53,17 +53,17 @@ export class VendorProfileService {
   }
 
   // getVendorStatementTab — the statement for a custom date range (defaults to the current month)
-  async getStatement(orgUID: number, vendorUID: number, fromDate: string | undefined, toDate: string | undefined, langCode: string) {
+  async getStatement(orgUID: number, vendorUID: number, fromDate: string | undefined, toDate: string | undefined) {
     const from = fromDate || monthStartDate(0);
     const to = toDate || monthEndDate(0);
     if (!DATE_YMD.test(from) || !DATE_YMD.test(to)) throw new CiValidationError("Dates must be in YYYY-MM-DD format.");
-    const vendor = await this.requireVendor(orgUID, vendorUID, "Invalid vendor.", langCode);
+    const vendor = await this.requireVendor(orgUID, vendorUID, "Invalid vendor.");
     return { Data: await this.statementData(orgUID, vendorUID, vendor, from, to) };
   }
 
-  private async overview(orgUID: number, vendorUID: number, vendor: Row, langCode: string) {
+  private async overview(orgUID: number, vendorUID: number, vendor: Row) {
     const [addresses, summary, totalPaid, monthlyPurchase, groupMembership, openingBal, ledger] = await Promise.all([
-      this.vendors.findAddresses(vendorUID, langCode),
+      this.vendors.findAddresses(vendorUID),
       this.profile.financialSummary(orgUID, vendorUID),
       this.vendorBalance.totalPaid(orgUID, vendorUID),
       this.profile.monthlyPurchases(orgUID, vendorUID),
@@ -107,9 +107,9 @@ export class VendorProfileService {
     return { Vend: vendor, Statement: statement, OpeningBal: openingBal, FromDate: fromDate, ToDate: toDate, VendorUID: vendorUID, OrgInfo: orgInfo };
   }
 
-  private async requireVendor(orgUID: number, vendorUID: number, invalidMessage: string, langCode: string): Promise<Row> {
+  private async requireVendor(orgUID: number, vendorUID: number, invalidMessage: string): Promise<Row> {
     if (!Number.isInteger(vendorUID) || vendorUID <= 0) throw new CiValidationError(invalidMessage);
-    const vendor = await this.vendors.findDetail(orgUID, vendorUID, langCode);
+    const vendor = await this.vendors.findDetail(orgUID, vendorUID);
     if (!vendor) throw new CiValidationError("Vendor not found.");
     // Image as a full CDN URL, the same as the list and the edit form
     return vendor.Image ? { ...vendor, Image: resolveCdnUrl(vendor.Image) } : vendor;

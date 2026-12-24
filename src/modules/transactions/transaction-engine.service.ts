@@ -128,8 +128,8 @@ export class TransactionEngineService {
   // ── Reads ────────────────────────────────────────────────────────────
 
   /** The organisation's document of this type, or the type's "not found" message. */
-  async document(kind: DocumentKind, orgUID: number, transUID: number, langCode = "en"): Promise<Row> {
-    const row = await this.reads.find(orgUID, transUID, kind.moduleUID, langCode);
+  async document(kind: DocumentKind, orgUID: number, transUID: number): Promise<Row> {
+    const row = await this.reads.find(orgUID, transUID, kind.moduleUID);
     if (!row) throw new CiValidationError(`${kind.label} not found.`);
     return row;
   }
@@ -147,11 +147,11 @@ export class TransactionEngineService {
   }
 
   // getPageDetails — the CI3 JS builds the rows from Data
-  async listPage(kind: DocumentKind, orgUID: number, branchUID: number, pageNo: number, rowLimit: number | undefined, filter: TransFilter, langCode: string) {
+  async listPage(kind: DocumentKind, orgUID: number, branchUID: number, pageNo: number, rowLimit: number | undefined, filter: TransFilter) {
     const limit = await this.orgSettings.resolveRowLimit(orgUID, rowLimit);
     const scoped = { ...filter, BranchUID: branchUID };
     const [rows, total, settings, templates] = await Promise.all([
-      this.reads.list(orgUID, kind.moduleUID, scoped, limit, (pageNo - 1) * limit, langCode),
+      this.reads.list(orgUID, kind.moduleUID, scoped, limit, (pageNo - 1) * limit),
       this.reads.count(orgUID, kind.moduleUID, scoped),
       this.lookups.settings(orgUID),
       kind.listWhatsApp ? this.lookups.messageTemplates(orgUID, kind.moduleUID) : Promise.resolve(null),
@@ -179,8 +179,8 @@ export class TransactionEngineService {
   }
 
   // _buildListResponse — the page the list was on, for the posted Filter / RowLimit / PageNo
-  async listAfterChange(kind: DocumentKind, ctx: WriteContext, form: Form, langCode = "en") {
-    const page = await this.listPage(kind, ctx.orgUID, ctx.branchUID ?? 1, Math.max(1, postInt(form, "PageNo")), postInt(form, "RowLimit") || undefined, TransactionEngineService.postedFilter(form.Filter), langCode);
+  async listAfterChange(kind: DocumentKind, ctx: WriteContext, form: Form) {
+    const page = await this.listPage(kind, ctx.orgUID, ctx.branchUID ?? 1, Math.max(1, postInt(form, "PageNo")), postInt(form, "RowLimit") || undefined, TransactionEngineService.postedFilter(form.Filter));
     return { Data: page.Data, TotalCount: page.TotalCount, PageNo: page.PageNo, RowLimit: page.RowLimit };
   }
 
@@ -188,10 +188,10 @@ export class TransactionEngineService {
    * _buildPaymentListResponse — after a payment: the list page posted as CurrentPage (the organisation's row
    * limit) with the summary stats, which the payment changed.
    */
-  async listAfterPayment(kind: DocumentKind, ctx: WriteContext, form: Form, langCode = "en") {
+  async listAfterPayment(kind: DocumentKind, ctx: WriteContext, form: Form) {
     const filter = TransactionEngineService.postedFilter(form.Filter);
     const branchUID = ctx.branchUID ?? 1;
-    const page = await this.listPage(kind, ctx.orgUID, branchUID, Math.max(1, postInt(form, "CurrentPage")), undefined, filter, langCode);
+    const page = await this.listPage(kind, ctx.orgUID, branchUID, Math.max(1, postInt(form, "CurrentPage")), undefined, filter);
     return {
       Data: page.Data,
       TotalCount: page.TotalCount,
@@ -239,7 +239,7 @@ export class TransactionEngineService {
   }
 
   // create / edit form: prefixes with their next numbers, dispatch address(es), storage, charges and taxes
-  async formBasics(kind: DocumentKind, orgUID: number, langCode: string, dispatchData: DispatchData = "list") {
+  async formBasics(kind: DocumentKind, orgUID: number, dispatchData: DispatchData = "list") {
     const [prefixes, settings, allCharges, taxes] = await Promise.all([
       this.reads.prefixes(orgUID, kind.moduleUID),
       this.lookups.settings(orgUID),
@@ -256,7 +256,7 @@ export class TransactionEngineService {
         : dispatchData === "single"
         ? this.lookups.dispatchAddress(orgUID).then((address) => ({ DispatchAddress: address }))
         : Promise.resolve({}),
-      settings.enableStorage ? this.lookups.storages(orgUID, langCode) : Promise.resolve([]),
+      settings.enableStorage ? this.lookups.storages(orgUID) : Promise.resolve([]),
     ]);
     return {
       PrefixData: prefixes,
@@ -272,15 +272,15 @@ export class TransactionEngineService {
   }
 
   // The customer's shipping address, else billing, else the first one (edit form)
-  async customerAddress(customerUID: number, langCode: string): Promise<Row | null> {
-    const addresses = await this.customers.findAddresses(customerUID, langCode);
+  async customerAddress(customerUID: number): Promise<Row | null> {
+    const addresses = await this.customers.findAddresses(customerUID);
     return addresses.find((a) => a.AddressType === "Shipping") ?? addresses.find((a) => a.AddressType === "Billing") ?? addresses[0] ?? null;
   }
 
   // getVendorAddress — the vendor's first address (edit form, inter-state detection)
-  async vendorAddress(vendorUID: number, langCode: string): Promise<Row | null> {
+  async vendorAddress(vendorUID: number): Promise<Row | null> {
     if (vendorUID <= 0) return null;
-    return (await this.vendors.findAddresses(vendorUID, langCode))[0] ?? null;
+    return (await this.vendors.findAddresses(vendorUID))[0] ?? null;
   }
 
   // ── Writes ───────────────────────────────────────────────────────────
@@ -328,7 +328,7 @@ export class TransactionEngineService {
     await this.checkParty(kind, orgUID, input.partyUID);
 
     const saved = await this.db.write.transaction(async (trx) => {
-      const existing = await this.reads.find(orgUID, transUID, kind.moduleUID, "en", trx);
+      const existing = await this.reads.find(orgUID, transUID, kind.moduleUID, trx);
       if (!existing) throw new CiValidationError(`${kind.label} not found.`);
       const finalising = existing.DocStatus === "Draft" && !amounts.isDraft;
       const resolved = finalising ? await this.finaliseNumber(trx, kind, orgUID, amounts) : null;
@@ -699,6 +699,7 @@ export class TransactionEngineService {
       ValidityDate: input.validityDate,
       Reference: postString(form, kind.referencePostKey ?? "referenceDetails") || null,
       Notes: postString(form, "transNotes") || null,
+      CostCenterUID: postInt(form, "costCenterUID") || null,
       TermsConditions: postString(form, "transTermsCond") || null,
       SignatureUID: postInt(form, "SignatureUID") || null,
       PlaceOfSupplyCode: postString(form, "placeOfSupplyCode") || null,

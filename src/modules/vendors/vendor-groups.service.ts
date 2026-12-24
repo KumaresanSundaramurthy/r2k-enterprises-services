@@ -19,31 +19,31 @@ export class VendorGroupsService {
   async getPage(orgUID: number, pageNo: number, dto: VendorGroupListDto) {
     const rowLimit = await this.orgSettings.resolveRowLimit(orgUID, dto.RowLimit);
     const page = Math.max(1, pageNo);
-    const [result, stats] = await Promise.all([this.groups.listPaginated(orgUID, page, rowLimit, dto.Filter ?? {}, dto.langCode), this.groups.stats(orgUID)]);
+    const [result, stats] = await Promise.all([this.groups.listPaginated(orgUID, page, rowLimit, dto.Filter ?? {}), this.groups.stats(orgUID)]);
     return { Data: result.rows, TotalCount: result.totalCount, PageNo: page, RowLimit: rowLimit, Stats: stats };
   }
 
   // getGroupForModal — group and its members for the edit form (group types come from getGroupTypes).
-  async getForModal(orgUID: number, groupUID: number, langCode: string) {
+  async getForModal(orgUID: number, groupUID: number) {
     const group = await this.requireGroup(orgUID, groupUID);
-    return { Data: group, Members: await this.groups.findMembers(orgUID, groupUID, langCode) };
+    return { Data: group, Members: await this.groups.findMembers(orgUID, groupUID) };
   }
 
   // getGroupDetail — group, its members and the combined overview.
-  async getDetail(orgUID: number, groupUID: number, langCode: string) {
+  async getDetail(orgUID: number, groupUID: number) {
     const group = await this.requireGroup(orgUID, groupUID);
-    const [members, overview] = await Promise.all([this.groups.findMembers(orgUID, groupUID, langCode), this.groups.overview(orgUID, groupUID)]);
+    const [members, overview] = await Promise.all([this.groups.findMembers(orgUID, groupUID), this.groups.overview(orgUID, groupUID)]);
     return { Data: group, Members: members, Overview: overview };
   }
 
   // getGroupsForDropdown — active groups for the vendor form
-  async getForDropdown(orgUID: number, langCode: string) {
-    return { Groups: await this.groups.findActiveForDropdown(orgUID, langCode) };
+  async getForDropdown(orgUID: number) {
+    return { Groups: await this.groups.findActiveForDropdown(orgUID) };
   }
 
   // syncVendorGroupsCache — rebuilds {org}-vendor-groups from the active groups
-  async syncCache(orgUID: number, langCode: string) {
-    const rows = await this.groups.findActiveForDropdown(orgUID, langCode);
+  async syncCache(orgUID: number) {
+    const rows = await this.groups.findActiveForDropdown(orgUID);
     if (rows.length === 0) throw new CiValidationError("No active vendor groups found.");
     const org = await this.orgSettings.get(orgUID);
     await this.cacheHelper.replaceVendorGroups(org.OrgToken, rows);
@@ -58,7 +58,7 @@ export class VendorGroupsService {
   // searchVendors — group form typeahead: { id, text } where text is "Name (Area)".
   async searchVendors(dto: SearchVendorsDto) {
     const term = (dto.term ?? "").trim();
-    const rows = await this.groups.searchForGroup(dto.orgId, term, dto.groupUID, dto.langCode);
+    const rows = await this.groups.searchForGroup(dto.orgId, term, dto.groupUID);
     return { Lists: rows.map((vendor) => ({ id: vendor.VendorUID, text: vendor.Area ? `${vendor.Name} (${vendor.Area})` : vendor.Name })) };
   }
 

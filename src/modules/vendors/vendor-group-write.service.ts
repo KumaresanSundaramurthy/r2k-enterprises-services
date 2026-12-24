@@ -1,5 +1,4 @@
 import { Injectable } from "@nestjs/common";
-import { BackgroundTaskService } from "../../core/background/background-task.service";
 import { DatabaseService } from "../../core/database/database.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { WriteContext } from "../../core/request/write-context";
@@ -7,14 +6,9 @@ import { CiValidationError } from "../../core/response/ci-response";
 import { postInt, postIntList, postString, postValue } from "../../core/utils/form-values";
 import { AuditLogService } from "../../libraries/audit-log/audit-log.service";
 import { CacheHelperService } from "../../libraries/cache-helper/cache-helper.service";
-import { TranslationService, TypedText } from "../../libraries/translation/translation.service";
 import { VendorGroupFormDto, VendorGroupIdDto, VendorGroupStatusDto } from "./dto/vendor-group.dto";
 import { VendorGroupsRepository } from "./vendor-groups.repository";
 import { VendorGroupsService } from "./vendor-groups.service";
-
-// Group text stored in English in VendorGroupTbl and in Tamil in VendorGroupTbl_Lang
-const TEXT_FIELDS = ["GroupName", "ContactPerson", "Notes", "AddrLine1", "AddrLine2", "AddrCity", "AddrState"] as const;
-type GroupTextField = (typeof TEXT_FIELDS)[number];
 
 /** Vendor group create / update / delete / status (CI3 Vendors controller group write actions). */
 @Injectable()
@@ -24,15 +18,13 @@ export class VendorGroupWriteService {
     private readonly groups: VendorGroupsRepository,
     private readonly groupsRead: VendorGroupsService,
     private readonly orgSettings: OrgSettingsService,
-    private readonly translation: TranslationService,
-    private readonly background: BackgroundTaskService,
     private readonly cacheHelper: CacheHelperService,
     private readonly audit: AuditLogService
   ) {}
 
-  // addGroupData — the group and its members in one transaction; Tamil text, cache and audit afterwards.
+  // addGroupData — the group and its members in one transaction; cache and audit afterwards.
   async create(form: VendorGroupFormDto, ctx: WriteContext) {
-    const { row, typed } = await this.buildRow(form, ctx);
+    const row = await this.buildRow(form, ctx);
     const memberUIDs = postIntList(form, "MemberUIDs");
 
     const groupUID = await this.db.transaction(async (trx) => {
@@ -41,7 +33,7 @@ export class VendorGroupWriteService {
       return uid;
     });
 
-    await this.afterSave(ctx, groupUID, typed);
+    await this.afterSave(ctx, groupUID);
     await this.audit.log(ctx, {
       action: "CREATE_VENDOR_GROUP",
       entityType: "VendorGroup",
@@ -59,7 +51,7 @@ export class VendorGroupWriteService {
   async update(form: VendorGroupFormDto, ctx: WriteContext) {
     const groupUID = postInt(form, "GroupUID");
     if (!groupUID) throw new CiValidationError("Group ID is missing.");
-    const { row, typed } = await this.buildRow(form, ctx);
+    const row = await this.buildRow(form, ctx);
     const before = await this.groups.findByUID(ctx.orgUID, groupUID);
     if (!before) throw new CiValidationError("Group not found.");
 
@@ -68,7 +60,7 @@ export class VendorGroupWriteService {
       await this.groups.syncMembers(trx, ctx.orgUID, groupUID, postIntList(form, "MemberUIDs"), postInt(form, "PrimaryUID"), ctx.userUID);
     });
 
-    await this.afterSave(ctx, groupUID, typed);
+    await this.afterSave(ctx, groupUID);
     await this.audit.log(ctx, {
       action: "UPDATE_VENDOR_GROUP",
       entityType: "VendorGroup",
@@ -138,49 +130,35 @@ export class VendorGroupWriteService {
     return { Message: "Status updated successfully.", ...(await this.pageAfterChange(dto, ctx.orgUID)) };
   }
 
-  // VendorGroupTbl row from the form; Tamil text fields are stored in English (each field detected on its own).
-  private async buildRow(form: VendorGroupFormDto, ctx: WriteContext) {
+  // VendorGroupTbl row from the form.
+  private async buildRow(form: VendorGroupFormDto, ctx: WriteContext): Promise<Record<string, unknown>> {
     const trimmed = (key: string) => String(postValue(form, key, "") ?? "").trim();
     if (!trimmed("GroupName")) throw new CiValidationError("Group Name is required.");
 
-    const typed = {} as Record<GroupTextField, TypedText>;
-    const english = {} as Record<GroupTextField, string | null>;
-    for (const field of TEXT_FIELDS) {
-      const result = await this.translation.normalize(trimmed(field));
-      typed[field] = result.typed;
-      english[field] = result.english;
-    }
-
     const validTypes = await this.groups.findGroupTypes();
     const groupType = postString(form, "GroupType") ?? "";
-    const row: Record<string, unknown> = {
+    return {
       GroupCode: trimmed("GroupCode") || null,
-      GroupName: english.GroupName,
+      GroupName: trimmed("GroupName"),
       GroupType: validTypes.includes(groupType) ? groupType : "Business Group",
-      ContactPerson: english.ContactPerson,
+      ContactPerson: trimmed("ContactPerson") || null,
       Mobile: trimmed("Mobile") || null,
       MobileCountryCode: trimmed("MobileCountryCode") || null,
       Email: trimmed("Email") || null,
       GSTNo: trimmed("GSTIN").toUpperCase() || null,
-      AddrLine1: english.AddrLine1,
-      AddrLine2: english.AddrLine2,
-      AddrCity: english.AddrCity,
-      AddrState: english.AddrState,
+      AddrLine1: trimmed("AddrLine1") || null,
+      AddrLine2: trimmed("AddrLine2") || null,
+      AddrCity: trimmed("AddrCity") || null,
+      AddrState: trimmed("AddrState") || null,
       AddrStateCode: trimmed("AddrStateCode") || null,
       AddrPincode: trimmed("AddrPincode") || null,
-      Notes: english.Notes,
+      Notes: trimmed("Notes") || null,
       UpdatedBy: ctx.userUID,
     };
-    return { row, typed };
   }
 
-  // After commit: Tamil row (background) and the group dropdown cache.
-  private async afterSave(ctx: WriteContext, groupUID: number, typed: Record<GroupTextField, TypedText>) {
-    this.background.run(`Tamil text for vendor group ${groupUID}`, async () => {
-      const tamil: Record<string, string | null> = {};
-      for (const field of TEXT_FIELDS) tamil[field] = await this.translation.typedToTamil(typed[field]);
-      await this.groups.saveLangRow(groupUID, "ta", tamil, ctx.userUID);
-    });
+  // After commit: refresh the group dropdown cache.
+  private async afterSave(ctx: WriteContext, groupUID: number) {
     const org = await this.orgSettings.get(ctx.orgUID);
     await this.refreshGroupCache(ctx.orgUID, org.OrgToken, groupUID);
   }
@@ -194,7 +172,7 @@ export class VendorGroupWriteService {
   // The groups page shown after delete / status change (CI3 returned it rendered; here as data)
   private async pageAfterChange(dto: VendorGroupIdDto, orgUID: number) {
     const pageNo = postInt(dto, "PageNo") || 1;
-    const { Data, TotalCount, PageNo, RowLimit, Stats } = await this.groupsRead.getPage(orgUID, pageNo, { langCode: "en" });
+    const { Data, TotalCount, PageNo, RowLimit, Stats } = await this.groupsRead.getPage(orgUID, pageNo, {});
     return { Data, TotalCount, PageNo, RowLimit, Stats };
   }
 }

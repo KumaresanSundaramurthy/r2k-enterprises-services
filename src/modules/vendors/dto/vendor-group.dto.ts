@@ -1,6 +1,6 @@
 import { ApiPropertyOptional } from "@nestjs/swagger";
 import { Transform, Type } from "class-transformer";
-import { Allow, IsArray, IsIn, IsInt, IsOptional, IsString, Matches, Max, Min, ValidateNested } from "class-validator";
+import { Allow, IsArray, IsIn, IsInt, IsOptional, IsString, Max, Min, ValidateNested } from "class-validator";
 import { OrgUserContextDto } from "../../../core/dto/write-context.dto";
 import { toArray, toJsonObject, toOptionalNumber } from "../../../core/dto/transforms";
 
@@ -48,10 +48,6 @@ export class VendorGroupListDto {
   @ValidateNested()
   Filter?: VendorGroupListFilterDto;
 
-  @ApiPropertyOptional({ example: "en", description: "UI language code; 'en' (default) returns the base text" })
-  @IsOptional()
-  @Matches(/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/, { message: "langCode must be a language code such as 'en' or 'ta'" })
-  langCode: string = "en";
 }
 
 // The CI3 vendor group form, field for field. Values are checked by the service so messages match CI3.

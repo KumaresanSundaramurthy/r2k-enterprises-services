@@ -24,7 +24,7 @@ export class ProductItemsService {
   async getPage(orgUID: number, pageNo: number, isComposite: number, dto: ProductListDto) {
     const rowLimit = await this.orgSettings.resolveRowLimit(orgUID, dto.RowLimit);
     const page = Math.max(1, pageNo);
-    const result = await this.products.listPaginated(orgUID, page, rowLimit, isComposite, dto.Filter ?? {}, dto.langCode);
+    const result = await this.products.listPaginated(orgUID, page, rowLimit, isComposite, dto.Filter ?? {});
     await this.masters.attachGalleries("Product", result.rows, "ProductUID");
     return {
       Data: result.rows,
@@ -37,7 +37,7 @@ export class ProductItemsService {
 
   // Groups page shown after a combo is saved (CI3 fetchProductTableData for IsComposite 1)
   async getGroupsPage(orgUID: number, pageNo: number, rowLimit: number | undefined, filter: ProductListFilterDto) {
-    return this.getPage(orgUID, pageNo, 1, { RowLimit: rowLimit, Filter: filter, langCode: "en" });
+    return this.getPage(orgUID, pageNo, 1, { RowLimit: rowLimit, Filter: filter });
   }
 
   // getProductStats — list page counters (CI3 index() rendered these server-side)
@@ -50,10 +50,10 @@ export class ProductItemsService {
   }
 
   // retrieveProductDetails — product, rental config, images and (size / brand products) variants
-  async getDetail(orgUID: number, productUID: number, langCode: string) {
+  async getDetail(orgUID: number, productUID: number) {
     if (!productUID || productUID <= 0) throw new CiValidationError("Invalid Product Information");
     const [data, rentalConfig, attachments] = await Promise.all([
-      this.products.findDetail(orgUID, productUID, langCode),
+      this.products.findDetail(orgUID, productUID),
       this.products.findRentalConfig(orgUID, productUID),
       this.masters.findAttachments(orgUID, "Product", productUID),
     ]);
@@ -69,22 +69,22 @@ export class ProductItemsService {
   }
 
   // getItemsForBOM — combo component search (items only)
-  async itemsForBOM(orgUID: number, search: string | undefined, langCode: string) {
-    return { Items: await this.products.itemsForBOM(orgUID, (search ?? "").trim(), langCode) };
+  async itemsForBOM(orgUID: number, search: string | undefined) {
+    return { Items: await this.products.itemsForBOM(orgUID, (search ?? "").trim()) };
   }
 
   // retrieveComboDetails — combo and its components (edit modal)
-  async getCombo(orgUID: number, comboUID: number, langCode: string) {
+  async getCombo(orgUID: number, comboUID: number) {
     if (!comboUID) throw new CiValidationError("Invalid combo item.");
-    const data = await this.products.findDetail(orgUID, comboUID, langCode, true);
+    const data = await this.products.findDetail(orgUID, comboUID, true);
     if (!data) throw new CiValidationError("Combo item not found.");
-    return { Data: data, Components: await this.products.findBOM(comboUID, langCode) };
+    return { Data: data, Components: await this.products.findBOM(comboUID) };
   }
 
   // getTransComboComponents — components with their selling price, for the transaction forms
-  async getComboComponents(productUID: number, langCode: string) {
+  async getComboComponents(productUID: number) {
     if (!productUID) throw new CiValidationError("Invalid product.");
-    return { Components: await this.products.findBOM(productUID, langCode) };
+    return { Components: await this.products.findBOM(productUID) };
   }
 
   // getVariantStock
@@ -117,13 +117,13 @@ export class ProductItemsService {
    * getDropdownCache — the lookup lists of the product form (CI3 read Upstash first and fell back to these
    * queries; here they come from the database). `fields` limits the lists returned.
    */
-  async getDropdowns(orgUID: number, fields: string[] | undefined, langCode: string) {
+  async getDropdowns(orgUID: number, fields: string[] | undefined) {
     const requested = (fields ?? []).flatMap((field) => String(field).split(",")).map((field) => field.trim());
     const wanted = requested.length > 0 ? DROPDOWN_FIELDS.filter((field) => requested.includes(field)) : DROPDOWN_FIELDS;
     const data: Record<string, unknown> = {};
     await Promise.all(
       wanted.map(async (field) => {
-        if (field === "categories") data[field] = await this.masters.findCategories(orgUID, langCode);
+        if (field === "categories") data[field] = await this.masters.findCategories(orgUID);
         else if (field === "brands") data[field] = await this.masters.findBrands(orgUID);
         else data[field] = (await this.masters.lookup(field)) ?? [];
       })

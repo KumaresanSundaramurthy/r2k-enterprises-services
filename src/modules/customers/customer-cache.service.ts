@@ -66,11 +66,11 @@ export class CustomerCacheService {
 
   // One customer's cache entry; null when the customer is not found
   private async buildEntry(orgUID: number, customerUID: number): Promise<Record<string, unknown> | null> {
-    const customer = await this.customers.findDetail(orgUID, customerUID, "en");
+    const customer = await this.customers.findDetail(orgUID, customerUID);
     if (!customer) return null;
 
     const [addresses, opening, onAccount, credits] = await Promise.all([
-      this.customers.findAddresses(customerUID, "en"),
+      this.customers.findAddresses(customerUID),
       this.customers.findOpeningBalance(orgUID, customerUID),
       this.customers.findOnAccountPayments(orgUID, customerUID),
       this.customerBalance.getCreditTotals(orgUID, customerUID),

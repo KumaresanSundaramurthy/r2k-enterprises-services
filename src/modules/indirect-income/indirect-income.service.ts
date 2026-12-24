@@ -139,6 +139,7 @@ export class IndirectIncomeService extends EntryRecordService {
       NetAmount: amount,
       CategoryUID: postInt(form, "CategoryUID") || null,
       Notes: postString(form, "Notes") || null,
+      CostCenterUID: postInt(form, "CostCenterUID") || null,
       DocStatus: isReceived ? "Received" : "Pending",
       IsReceived: isReceived,
       IsActive: 1,

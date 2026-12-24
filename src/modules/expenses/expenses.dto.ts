@@ -19,6 +19,7 @@ export class ExpenseSaveDto extends OrgUserBranchContextDto {
   @ApiPropertyOptional({ description: "YYYY-MM-DD (default today)" }) @Allow() ExpenseDate?: string;
   @ApiPropertyOptional({ type: Number }) @Allow() CategoryUID?: string | number;
   @ApiPropertyOptional() @Allow() Notes?: string;
+  @ApiPropertyOptional({ type: Number }) @Allow() CostCenterUID?: string | number;
   @ApiPropertyOptional({ type: Number, description: "1 = with tax: Items lines and a vendor" }) @Allow() TaxApplicable?: string | number;
   @ApiPropertyOptional({ type: Number, description: "Without tax: the expense amount" }) @Allow() SimpleAmount?: string | number;
   @ApiPropertyOptional({

@@ -58,22 +58,22 @@ export class PurchasesService {
    * create / edit form data. New: optionally from a purchase order (fromPurchaseOrder → POData, POItems). Edit: the
    * bill, its lines, files, serials by product, the vendor's address and charges.
    */
-  async getFormData(orgUID: number, langCode: string, transUID: number, fromPurchaseOrderUID: number) {
+  async getFormData(orgUID: number, transUID: number, fromPurchaseOrderUID: number) {
     const [basics, paymentTypes, banks] = await Promise.all([
-      this.engine.formBasics(PURCHASE, orgUID, langCode, "list"),
+      this.engine.formBasics(PURCHASE, orgUID, "list"),
       this.paymentLookups.paymentTypes(),
       this.paymentLookups.bankAccounts(orgUID),
     ]);
     const lookups = { PaymentTypes: paymentTypes, BankAccounts: banks };
     if (transUID > 0) {
       const [bill, items, files, serials, charges] = await Promise.all([
-        this.engine.document(PURCHASE, orgUID, transUID, langCode),
+        this.engine.document(PURCHASE, orgUID, transUID),
         this.engine.items(orgUID, transUID),
         this.engine.attachmentsOf(orgUID, transUID),
         this.serials.grouped(orgUID, transUID, "Purchase"),
         this.engine.chargesOf(orgUID, transUID),
       ]);
-      const address = await this.engine.vendorAddress(Number(bill.PartyUID), langCode);
+      const address = await this.engine.vendorAddress(Number(bill.PartyUID));
       return { ...basics, ...lookups, PurchData: bill, PurchItems: items, PurchAttachments: files, PurchSerialsByProd: serials, VendorAddr: address, TransactionCharges: charges, IsEditMode: true };
     }
     let order: Row | null = null;

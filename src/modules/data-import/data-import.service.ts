@@ -34,7 +34,7 @@ const REQUIRED_FIELDS: Record<string, string[]> = {
 
 /** Minimal in-memory CSV parser — handles quoted fields with embedded commas and newlines. */
 export function parseCsvBuffer(buffer: Buffer): string[][] {
-  const text = buffer.toString("utf-8").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  const text = buffer.toString("utf-8").replace(/^\uFEFF/, "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
   const rows: string[][] = [];
   let row: string[] = [];
   let field = "";
@@ -284,19 +284,28 @@ export class DataImportService {
           if (exists) { skipped++; continue; }
         }
 
+        const categoryUID = raw["Category"] ? await this.repo.findCategoryByName(ctx.orgUID, raw["Category"]) : null;
+        const unitUID     = raw["Unit"]     ? await this.repo.findUnitByName(raw["Unit"])                     : null;
+        const taxUID      = raw["TaxRate"]  ? await this.repo.findTaxByPercentage(raw["TaxRate"])             : null;
+
         await this.productWrite.create(
           {
             orgId:           ctx.orgUID,
             userId:          ctx.userUID,
-            ItemName:        raw["ProductName"] ?? "",
-            PartNumber:      raw["SKU"] ?? "",
-            HSNCode:         raw["HSNCode"] ?? "",
-            PurchasePrice:   raw["PurchasePrice"] || "0",
-            SellingPrice:    raw["SellingPrice"] || "0",
-            OpeningQuantity: raw["OpeningStock"] || "0",
-            ProductType:     "Product",
-            IsImport:        1,
-            ImportJobUID:    importJobUID,
+            ItemName:           raw["ProductName"] ?? "",
+            SKU:                raw["SKU"] ?? "",
+            HSNCode:            raw["HSNCode"] ?? "",
+            PurchasePrice:      raw["PurchasePrice"] || "0",
+            SellingPrice:       raw["SellingPrice"] || "0",
+            OpeningQuantity:    raw["OpeningStock"] || "0",
+            ProductType:        "Product",
+            SellingTaxOption:   "1",
+            PurchaseTaxOption:  "1",
+            IsImport:           1,
+            ImportJobUID:       importJobUID,
+            ...(categoryUID ? { Category: String(categoryUID) } : {}),
+            ...(unitUID     ? { PrimaryUnit: String(unitUID) }  : {}),
+            ...(taxUID      ? { TaxPercentage: String(taxUID) } : {}),
           } as never,
           ctx,
           []

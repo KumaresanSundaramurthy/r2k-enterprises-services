@@ -115,7 +115,7 @@ export class InventoryController {
   @Get("searchProducts")
   @ApiOperation({ summary: "Stock products by name for the item filter, 50 at most (Products)" })
   async searchProducts(@Query() dto: ProductSearchDto) {
-    return ciSuccess(await this.inventory.searchProducts(dto.orgId, String(dto.Term ?? ""), dto.langCode));
+    return ciSuccess(await this.inventory.searchProducts(dto.orgId, String(dto.Term ?? "")));
   }
 
   @Post("updateLedgerRemarks")

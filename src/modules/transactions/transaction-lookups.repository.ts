@@ -83,15 +83,14 @@ export class TransactionLookupsRepository extends BaseRepository {
   }
 
   // getStorageDetails — the organisation's storage locations (CI3 listed every organisation's)
-  async storages(orgUID: number, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Products.StorageTbl as Storage")
+  async storages(orgUID: number): Promise<Row[]> {
+    return this.read("Products.StorageTbl as Storage")
       .select(
         "Storage.StorageUID",
         "Storage.OrgUID",
-        this.langColumn(useLang, "SL.Name", "Storage.Name", "Name"),
-        this.langColumn(useLang, "SL.ShortName", "Storage.ShortName", "ShortName"),
-        this.langColumn(useLang, "SL.Description", "Storage.Description", "Description"),
+        "Storage.Name as Name",
+        "Storage.ShortName as ShortName",
+        "Storage.Description as Description",
         "Storage.StorageTypeUID",
         "StorageType.Name as StorageTypeName",
         "Storage.Image",
@@ -101,8 +100,6 @@ export class TransactionLookupsRepository extends BaseRepository {
       .leftJoin("Global.StorageTypeTbl as StorageType", "StorageType.StorageTypeUID", "Storage.StorageTypeUID")
       .where({ "Storage.OrgUID": orgUID, "Storage.IsDeleted": 0, "Storage.IsActive": 1 })
       .orderBy("Storage.StorageUID", "asc");
-    if (useLang) query.leftJoin("Products.StorageTbl_Lang as SL", (on) => on.on("SL.StorageUID", "Storage.StorageUID").andOnVal("SL.LangCode", "=", langCode));
-    return query;
   }
 
   // getModuleMessageTemplates — the module's templates by channel (Email, WhatsApp, …)
@@ -126,14 +123,13 @@ export class TransactionLookupsRepository extends BaseRepository {
   }
 
   // getCustomersDetails — 10 live customers matching the term, with an address and balance (CI3 searched every organisation)
-  async searchCustomers(orgUID: number, term: string, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
+  async searchCustomers(orgUID: number, term: string): Promise<Row[]> {
     const k = this.read;
     const query = k("Customers.CustomerTbl as Customers")
       .select(
         "Customers.CustomerUID",
-        this.langColumn(useLang, "CL.Name", "Customers.Name", "Name"),
-        this.langColumn(useLang, "CL.Area", "Customers.Area", "Area"),
+        "Customers.Name as Name",
+        "Customers.Area as Area",
         "Customers.MobileNumber",
         k.raw("MAX(COALESCE(Ship.CustAddressUID, Bill.CustAddressUID)) AS AddrUID"),
         k.raw("MAX(COALESCE(Ship.Line1, Bill.Line1)) AS Line1"),
@@ -153,7 +149,6 @@ export class TransactionLookupsRepository extends BaseRepository {
       .where({ "Customers.OrgUID": orgUID, "Customers.IsDeleted": 0, "Customers.IsActive": 1 })
       .groupBy("Customers.CustomerUID")
       .limit(10);
-    if (useLang) query.leftJoin("Customers.CustomersTbl_Lang as CL", (on) => on.on("CL.CustomerUID", "Customers.CustomerUID").andOnVal("CL.LangCode", "=", langCode));
     if (term) {
       this.whereAnyLike(
         query,
@@ -165,13 +160,12 @@ export class TransactionLookupsRepository extends BaseRepository {
   }
 
   // getTransProductsDetails — 30 live products matching the term, with stock, tax and unit (CI3 searched every organisation)
-  async searchProducts(orgUID: number, term: string, categoryUID: number, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
+  async searchProducts(orgUID: number, term: string, categoryUID: number): Promise<Row[]> {
     const k = this.read;
     const query = k("Products.ProductTbl as product")
       .select(
         "product.ProductUID",
-        this.langColumn(useLang, "PL.ItemName", "product.ItemName", "ItemName"),
+        "product.ItemName as ItemName",
         "product.ProductType",
         "product.SellingPrice",
         "product.PurchasePrice",
@@ -182,7 +176,7 @@ export class TransactionLookupsRepository extends BaseRepository {
         "product.SGST",
         "product.IGST",
         "product.CategoryUID",
-        this.langColumn(useLang, "CL.Name", "category.Name", "CatgName"),
+        "category.Name as CatgName",
         "product.HSNSACCode",
         k.raw("COALESCE(productStock.AvailableQty, 0) AS AvailableQuantity"),
         "product.Discount",
@@ -205,11 +199,6 @@ export class TransactionLookupsRepository extends BaseRepository {
       .where({ "product.OrgUID": orgUID, "product.IsDeleted": 0, "product.IsActive": 1 })
       .groupBy("product.ProductUID")
       .limit(30);
-    if (useLang) {
-      query
-        .leftJoin("Products.ProductTbl_Lang as PL", (on) => on.on("PL.ProductUID", "product.ProductUID").andOnVal("PL.LangCode", "=", langCode))
-        .leftJoin("Products.CategoryTbl_Lang as CL", (on) => on.on("CL.CategoryUID", "product.CategoryUID").andOnVal("CL.LangCode", "=", langCode));
-    }
     if (term) this.whereAnyLike(query, ["product.ItemName", "product.PartNumber"], term);
     if (categoryUID > 0) query.where("product.CategoryUID", categoryUID);
     return query;

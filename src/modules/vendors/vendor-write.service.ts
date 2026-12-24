@@ -18,7 +18,6 @@ import { UploadedFile, VendorAttachmentService } from "./vendor-attachment.servi
 import { VendorCacheService } from "./vendor-cache.service";
 import { buildVendorRow, LINKED_CUSTOMER_TABLES, linkedCustomerRow, VENDOR_TABLES, vendorFormValidator } from "./vendor-form";
 import { VendorProfileRepository } from "./vendor-profile.repository";
-import { VendorTranslationService } from "./vendor-translation.service";
 import { VendorsRepository } from "./vendors.repository";
 
 // The list filter posted with a bulk "select all" (JSON string or object), reduced to the known filter keys.
@@ -57,7 +56,6 @@ export class VendorWriteService {
     private readonly ledger: AccountLedgerService,
     private readonly audit: AuditLogService,
     private readonly cache: VendorCacheService,
-    private readonly translations: VendorTranslationService,
     private readonly attachments: VendorAttachmentService
   ) {}
 
@@ -70,11 +68,8 @@ export class VendorWriteService {
     const org = await this.orgSettings.get(ctx.orgUID);
 
     const row = buildVendorRow(form, ctx, true);
-    const typedText = await this.translations.normalizeVendorRow(row);
     const billing = addressFromPost(form, "Bill");
     const shipping = addressFromPost(form, "Ship");
-    const typedBilling = await this.translations.normalizeAddress(billing);
-    const typedShipping = await this.translations.normalizeAddress(shipping);
 
     const openingAmount = Number(postValue(form, "DebitCreditAmount", 0)) || 0;
     const openingType = postString(form, "DebitCreditCheck", "Credit") as string;
@@ -109,8 +104,6 @@ export class VendorWriteService {
       }
       return uid;
     });
-
-    this.translations.scheduleTamilRows(vendorUID, typedText, { Billing: typedBilling, Shipping: typedShipping }, ctx.userUID);
 
     const claimed = await this.creditSettings.claimNextVendorNumber(org);
     if (claimed) await this.vendors.updateVendor(ctx.orgUID, vendorUID, { VendorNumber: claimed.claimed });
@@ -152,12 +145,8 @@ export class VendorWriteService {
 
     const row = buildVendorRow(form, ctx, false);
     if (postValue(form, "ImageRemoved")) row.Image = null;
-    const typedText = await this.translations.normalizeVendorRow(row);
     const billing = addressFromPost(form, "Bill");
     const shipping = addressFromPost(form, "Ship");
-    // Translated before the transaction opens, so no rows stay locked during the translation API calls
-    const typedBilling = await this.translations.normalizeAddress(billing);
-    const typedShipping = await this.translations.normalizeAddress(shipping);
 
     const newAmount = Number(postValue(form, "DebitCreditAmount", 0)) || 0;
     const newType = postString(form, "DebitCreditCheck", "Credit") as string;
@@ -196,7 +185,6 @@ export class VendorWriteService {
       await this.vendors.saveYearOpening(trx, ctx.orgUID, vendorUID, financialYear, snapshot.amount, snapshot.type, ctx.userUID, true);
     });
 
-    this.translations.scheduleTamilRows(vendorUID, typedText, { Billing: typedBilling, Shipping: typedShipping }, ctx.userUID);
     await this.attachments.apply(ctx, vendorUID, postString(form, "VendAttachDeleteUIDs") ?? "", files);
     await this.cache.refresh(ctx.orgUID, vendorUID);
     await this.cache.removeProducts(vendorUID);
@@ -322,7 +310,6 @@ export class VendorWriteService {
     if (!(await this.vendors.findDebitCreditRaw(ctx.orgUID, vendorUID))) throw new CiValidationError("Vendor not found.");
 
     const address = { line1: text("Line1"), line2: text("Line2"), cityText: text("CityText"), stateText: text("StateText") };
-    const typed = await this.translations.normalizeAddress(address);
     await this.vendors.saveBillingAddress(
       await this.vendors.findBillingAddressUID(ctx.orgUID, vendorUID),
       {
@@ -342,7 +329,6 @@ export class VendorWriteService {
       ctx.userUID
     );
 
-    this.translations.scheduleAddressRows(vendorUID, { Billing: typed }, ctx.userUID);
     await this.cache.refresh(ctx.orgUID, vendorUID);
     return { Message: "Address updated successfully." };
   }

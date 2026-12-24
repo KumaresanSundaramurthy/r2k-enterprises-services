@@ -22,12 +22,11 @@ export class VendorsRepository extends BaseRepository {
     super(db);
   }
 
-  // getVendorListPaginated — count + page of rows with translations, ledger balance and attachment previews.
-  async listPaginated(orgUID: number, pageNo: number, limit: number, filter: VendorListFilterDto, langCode: string): Promise<VendorListResult> {
+  // getVendorListPaginated — count + page of rows with ledger balance and attachment previews.
+  async listPaginated(orgUID: number, pageNo: number, limit: number, filter: VendorListFilterDto): Promise<VendorListResult> {
     const countRow = await this.applyListFilters(this.read("Vendors.VendorTbl as Vendors").count({ cnt: "*" }), orgUID, filter).first();
     const totalCount = toInt(countRow?.cnt);
 
-    const useLang = BaseRepository.useLang(langCode);
     // Ledger balance through correlated subqueries, so a vendor with several ledger rows stays one row (as in CI3)
     const ledgerValue = (column: string, fallback: string, alias: string) =>
       this.read.raw(
@@ -41,8 +40,8 @@ export class VendorsRepository extends BaseRepository {
         "Vendors.OrgUID as OrgUID",
         "Vendors.SalutationUID as SalutationUID",
         "Sal.SalutationName as SalutationName",
-        this.langColumn(useLang, "VL.Name", "Vendors.Name", "Name"),
-        this.langColumn(useLang, "VL.Area", "Vendors.Area", "Area"),
+        "Vendors.Name as Name",
+        "Vendors.Area as Area",
         "Vendors.CountryISO2 as CountryISO2",
         "Vendors.CountryCode as CountryCode",
         "Vendors.MobileNumber as MobileNumber",
@@ -50,15 +49,15 @@ export class VendorsRepository extends BaseRepository {
         "Vendors.GSTIN as GSTIN",
         "Vendors.GSTINValidated as GSTINValidated",
         "Vendors.VendorNumber as VendorNumber",
-        this.langColumn(useLang, "VL.CompanyName", "Vendors.CompanyName", "CompanyName"),
+        "Vendors.CompanyName as CompanyName",
         "Vendors.WorkPhone as WorkPhone",
         "Vendors.LandlineNumber as LandlineNumber",
         "Vendors.DebitCreditType as DebitCreditType",
         "Vendors.DebitCreditAmount as DebitCreditAmount",
         "Vendors.Image as Image",
         "Vendors.PANNumber as PANNumber",
-        this.langColumn(useLang, "VL.ContactPerson", "Vendors.ContactPerson", "ContactPerson"),
-        this.langColumn(useLang, "VL.Notes", "Vendors.Notes", "Notes"),
+        "Vendors.ContactPerson as ContactPerson",
+        "Vendors.Notes as Notes",
         "Vendors.Tags as Tags",
         "Vendors.CCEmails as CCEmails",
         "Vendors.IsActive as IsActive",
@@ -72,11 +71,6 @@ export class VendorsRepository extends BaseRepository {
       .leftJoin("Global.SalutationTbl as Sal", (on) => {
         on.on("Sal.SalutationUID", "Vendors.SalutationUID").andOnVal("Sal.IsDeleted", "=", 0);
       });
-    if (useLang) {
-      query.leftJoin("Vendors.VendorTbl_Lang as VL", (on) => {
-        on.on("VL.VendorUID", "Vendors.VendorUID").andOnVal("VL.LangCode", "=", langCode);
-      });
-    }
     this.applyListFilters(query, orgUID, filter);
 
     if (filter.NameSorting) query.orderBy("Vendors.Name", filter.NameSorting === 1 ? "asc" : "desc");
@@ -91,15 +85,14 @@ export class VendorsRepository extends BaseRepository {
   }
 
   // getVendors — one active vendor of the organisation with the linked customer's name.
-  async findDetail(orgUID: number, vendorUID: number, langCode: string): Promise<Row | null> {
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Vendors.VendorTbl as Vendors")
+  async findDetail(orgUID: number, vendorUID: number): Promise<Row | null> {
+    const row = await this.read("Vendors.VendorTbl as Vendors")
       .select(
         "Vendors.VendorUID as VendorUID",
         "Vendors.SalutationUID as SalutationUID",
         "Vendors.OrgUID as OrgUID",
-        this.langColumn(useLang, "VL.Name", "Vendors.Name", "Name"),
-        this.langColumn(useLang, "VL.Area", "Vendors.Area", "Area"),
+        "Vendors.Name as Name",
+        "Vendors.Area as Area",
         "Vendors.CountryISO2 as CountryISO2",
         "Vendors.CountryCode as CountryCode",
         "Vendors.MobileNumber as MobileNumber",
@@ -108,79 +101,60 @@ export class VendorsRepository extends BaseRepository {
         "Vendors.GSTIN as GSTIN",
         "Vendors.GSTINValidated as GSTINValidated",
         "Vendors.VendorNumber as VendorNumber",
-        this.langColumn(useLang, "VL.CompanyName", "Vendors.CompanyName", "CompanyName"),
+        "Vendors.CompanyName as CompanyName",
         "Vendors.WorkPhone as WorkPhone",
         "Vendors.LandlineNumber as LandlineNumber",
         "Vendors.DebitCreditType as DebitCreditType",
         "Vendors.DebitCreditAmount as DebitCreditAmount",
         "Vendors.Image as Image",
         "Vendors.PANNumber as PANNumber",
-        this.langColumn(useLang, "VL.ContactPerson", "Vendors.ContactPerson", "ContactPerson"),
+        "Vendors.ContactPerson as ContactPerson",
         "Vendors.DateOfBirth as DateOfBirth",
-        this.langColumn(useLang, "VL.Notes", "Vendors.Notes", "Notes"),
+        "Vendors.Notes as Notes",
         "Customers.Name as CustomerName",
         "Vendors.CreatedOn as CreatedOn",
         "Vendors.UpdatedOn as UpdatedOn"
       )
       .leftJoin("Customers.CustomerTbl as Customers", "Customers.CustomerUID", "Vendors.CustomerUID")
-      .where({ "Vendors.VendorUID": vendorUID, "Vendors.OrgUID": orgUID, "Vendors.IsDeleted": 0, "Vendors.IsActive": 1 });
-    if (useLang) {
-      query.leftJoin("Vendors.VendorTbl_Lang as VL", (on) => {
-        on.on("VL.VendorUID", "Vendors.VendorUID").andOnVal("VL.LangCode", "=", langCode);
-      });
-    }
-    const row = await query.first();
+      .where({ "Vendors.VendorUID": vendorUID, "Vendors.OrgUID": orgUID, "Vendors.IsDeleted": 0, "Vendors.IsActive": 1 })
+      .first();
     return row ?? null;
   }
 
   // getVendorAddress — billing and shipping rows.
-  async findAddresses(vendorUID: number, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Vendors.VendAddressTbl as VendAddress")
+  async findAddresses(vendorUID: number): Promise<Row[]> {
+    return this.read("Vendors.VendAddressTbl as VendAddress")
       .select(
         "VendAddress.VendAddressUID as VendAddressUID",
         "VendAddress.OrgUID as OrgUID",
         "VendAddress.VendorUID as VendorUID",
         "VendAddress.AddressType as AddressType",
-        this.langColumn(useLang, "VAL.Line1", "VendAddress.Line1", "Line1"),
-        this.langColumn(useLang, "VAL.Line2", "VendAddress.Line2", "Line2"),
+        "VendAddress.Line1 as Line1",
+        "VendAddress.Line2 as Line2",
         "VendAddress.Pincode as Pincode",
         "VendAddress.City as City",
-        this.langColumn(useLang, "VAL.CityText", "VendAddress.CityText", "CityText"),
+        "VendAddress.CityText as CityText",
         "VendAddress.State as State",
-        this.langColumn(useLang, "VAL.StateText", "VendAddress.StateText", "StateText")
+        "VendAddress.StateText as StateText"
       )
       .where({ "VendAddress.VendorUID": vendorUID, "VendAddress.IsDeleted": 0, "VendAddress.IsActive": 1 });
-    if (useLang) {
-      query.leftJoin("Vendors.VendAddressTbl_Lang as VAL", (on) => {
-        on.on("VAL.VendAddressUID", "VendAddress.VendAddressUID").andOnVal("VAL.LangCode", "=", langCode);
-      });
-    }
-    return query;
   }
 
   // Billing addresses of several vendors in one query (the search list's address per row)
-  async findBillingAddresses(vendorUIDs: number[], langCode: string): Promise<Row[]> {
+  async findBillingAddresses(vendorUIDs: number[]): Promise<Row[]> {
     if (vendorUIDs.length === 0) return [];
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Vendors.VendAddressTbl as VendAddress")
+    return this.read("Vendors.VendAddressTbl as VendAddress")
       .select(
         "VendAddress.VendorUID as VendorUID",
-        this.langColumn(useLang, "VAL.Line1", "VendAddress.Line1", "Line1"),
-        this.langColumn(useLang, "VAL.Line2", "VendAddress.Line2", "Line2"),
-        this.langColumn(useLang, "VAL.CityText", "VendAddress.CityText", "CityText"),
-        this.langColumn(useLang, "VAL.StateText", "VendAddress.StateText", "StateText"),
+        "VendAddress.Line1 as Line1",
+        "VendAddress.Line2 as Line2",
+        "VendAddress.CityText as CityText",
+        "VendAddress.StateText as StateText",
         "VendAddress.Pincode as Pincode"
       )
       .whereIn("VendAddress.VendorUID", vendorUIDs)
       .where({ "VendAddress.AddressType": "Billing", "VendAddress.IsDeleted": 0, "VendAddress.IsActive": 1 })
       .orderBy("VendAddress.VendAddressUID", "asc");
-    if (useLang) {
-      query.leftJoin("Vendors.VendAddressTbl_Lang as VAL", (on) => {
-        on.on("VAL.VendAddressUID", "VendAddress.VendAddressUID").andOnVal("VAL.LangCode", "=", langCode);
-      });
-    }
-    return query;
   }
 
   // getVendorBankInfo
@@ -503,32 +477,6 @@ export class VendorsRepository extends BaseRepository {
       CreatedBy: userUID,
       UpdatedBy: userUID,
     });
-  }
-
-  // saveVendLangRow — translated vendor text (one row per vendor and language).
-  async saveLangRow(
-    vendorUID: number,
-    langCode: string,
-    text: { Name: string; ContactPerson: string | null; Notes: string | null; Area: string | null; CompanyName: string | null },
-    userUID: number
-  ): Promise<void> {
-    await this.writer()("Vendors.VendorTbl_Lang")
-      .insert({ VendorUID: vendorUID, LangCode: langCode, ...text, CreatedBy: userUID, UpdatedBy: userUID })
-      .onConflict(["VendorUID", "LangCode"])
-      .merge(["Name", "ContactPerson", "Notes", "Area", "CompanyName", "UpdatedBy"]);
-  }
-
-  // saveVendAddrLangRow — translated address text (one row per address and language).
-  async saveAddressLangRow(
-    vendAddressUID: number,
-    langCode: string,
-    text: { Line1: string | null; Line2: string | null; CityText: string | null; StateText: string | null },
-    userUID: number
-  ): Promise<void> {
-    await this.writer()("Vendors.VendAddressTbl_Lang")
-      .insert({ VendAddressUID: vendAddressUID, LangCode: langCode, ...text, CreatedBy: userUID, UpdatedBy: userUID })
-      .onConflict(["VendAddressUID", "LangCode"])
-      .merge(["Line1", "Line2", "CityText", "StateText", "UpdatedBy"]);
   }
 
   // Shared by the count and the data query, so both always use the same conditions.

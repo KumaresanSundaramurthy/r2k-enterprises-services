@@ -62,7 +62,7 @@ export class DeliveryChallansController {
       "PrefixData, NextNumberMap, DispatchAddresses, AdditionalCharges, TaxList; new: FromSOUID, SOSourceData, SOSourceItems, FromCloneUID, CloneData, CloneItems; edit (TransUID): DCData, DCItems, CustAddr, TransactionCharges, DCAttachments.",
   })
   async getFormData(@Query() dto: DeliveryChallanFormQueryDto) {
-    return ciSuccess(await this.challans.getFormData(dto.orgId, dto.langCode, postInt(dto, "TransUID"), postInt(dto, "fromSalesOrder"), postInt(dto, "fromClone")));
+    return ciSuccess(await this.challans.getFormData(dto.orgId, postInt(dto, "TransUID"), postInt(dto, "fromSalesOrder"), postInt(dto, "fromClone")));
   }
 
   @Post("addDeliveryChallan")

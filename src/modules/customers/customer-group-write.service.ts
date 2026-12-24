@@ -1,5 +1,4 @@
 import { Injectable } from "@nestjs/common";
-import { BackgroundTaskService } from "../../core/background/background-task.service";
 import { DatabaseService } from "../../core/database/database.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { WriteContext } from "../../core/request/write-context";
@@ -7,23 +6,10 @@ import { CiValidationError } from "../../core/response/ci-response";
 import { postInt, postIntList, postString, postValue } from "../../core/utils/form-values";
 import { AuditLogService } from "../../libraries/audit-log/audit-log.service";
 import { CacheHelperService } from "../../libraries/cache-helper/cache-helper.service";
-import { TranslationService, TypedText } from "../../libraries/translation/translation.service";
 import { CustomerCacheService } from "./customer-cache.service";
 import { CustomerGroupsRepository } from "./customer-groups.repository";
 import { CustomerGroupsService } from "./customer-groups.service";
 import { GroupFormDto, GroupIdDto, GroupStatusDto } from "./dto/customer-group.dto";
-
-// Group text stored in English in CustomerGroupTbl and in Tamil in CustomerGroupTbl_Lang
-const TEXT_FIELDS = {
-  GroupName: "GroupName",
-  ContactPerson: "ContactPerson",
-  Notes: "Notes",
-  AddrLine1: "AddrLine1",
-  AddrLine2: "AddrLine2",
-  AddrCity: "AddrCity",
-  AddrState: "AddrState",
-} as const;
-type GroupTextField = keyof typeof TEXT_FIELDS;
 
 /** Customer group create / update / delete / status (CI3 Customers controller group write actions). */
 @Injectable()
@@ -33,8 +19,6 @@ export class CustomerGroupWriteService {
     private readonly groups: CustomerGroupsRepository,
     private readonly groupsRead: CustomerGroupsService,
     private readonly orgSettings: OrgSettingsService,
-    private readonly translation: TranslationService,
-    private readonly background: BackgroundTaskService,
     private readonly cacheHelper: CacheHelperService,
     private readonly customerCache: CustomerCacheService,
     private readonly audit: AuditLogService
@@ -42,7 +26,7 @@ export class CustomerGroupWriteService {
 
   // addGroupData — the group and its members in one transaction; Tamil text, caches and audit afterwards.
   async create(form: GroupFormDto, ctx: WriteContext) {
-    const { row, typed } = await this.buildRow(form, ctx);
+    const row = await this.buildRow(form, ctx);
     const memberUIDs = postIntList(form, "MemberUIDs");
     const primaryUID = postInt(form, "PrimaryUID");
 
@@ -52,7 +36,7 @@ export class CustomerGroupWriteService {
       return uid;
     });
 
-    await this.afterSave(ctx, groupUID, typed, memberUIDs);
+    await this.afterSave(ctx, groupUID, memberUIDs);
     await this.audit.log(ctx, {
       action: "CREATE_CUSTOMER_GROUP",
       entityType: "CustomerGroup",
@@ -70,7 +54,7 @@ export class CustomerGroupWriteService {
   async update(form: GroupFormDto, ctx: WriteContext) {
     const groupUID = postInt(form, "GroupUID");
     if (!groupUID) throw new CiValidationError("Group ID is missing.");
-    const { row, typed } = await this.buildRow(form, ctx);
+    const row = await this.buildRow(form, ctx);
     const before = await this.groups.findByUID(ctx.orgUID, groupUID);
     if (!before) throw new CiValidationError("Group not found.");
     const previousMembers = await this.groups.findMemberUIDs(ctx.orgUID, groupUID);
@@ -82,7 +66,7 @@ export class CustomerGroupWriteService {
     });
 
     // Removed members' cache entries change too (their GroupUID is cleared)
-    await this.afterSave(ctx, groupUID, typed, [...new Set([...previousMembers, ...memberUIDs])]);
+    await this.afterSave(ctx, groupUID, [...new Set([...previousMembers, ...memberUIDs])]);
     await this.audit.log(ctx, {
       action: "UPDATE_CUSTOMER_GROUP",
       entityType: "CustomerGroup",
@@ -154,51 +138,36 @@ export class CustomerGroupWriteService {
     return { Message: "Status updated successfully.", ...(await this.pageAfterChange(dto, ctx.orgUID)) };
   }
 
-  // CustomerGroupTbl row from the form; Tamil text fields are stored in English (each field detected on its own).
-  private async buildRow(form: GroupFormDto, ctx: WriteContext) {
+  // CustomerGroupTbl row from the form.
+  private async buildRow(form: GroupFormDto, ctx: WriteContext): Promise<Record<string, unknown>> {
     const trimmed = (key: string) => String(postValue(form, key, "") ?? "").trim();
     if (!trimmed("GroupName")) throw new CiValidationError("Group Name is required.");
 
-    const typed = {} as Record<GroupTextField, TypedText>;
-    const english = {} as Record<GroupTextField, string | null>;
-    for (const field of Object.keys(TEXT_FIELDS) as GroupTextField[]) {
-      const result = await this.translation.normalize(trimmed(field));
-      typed[field] = result.typed;
-      english[field] = result.english;
-    }
-
     const validTypes = await this.groups.findGroupTypes("customers");
     const groupType = postString(form, "GroupType") ?? "";
-    const row: Record<string, unknown> = {
+    return {
       GroupCode: trimmed("GroupCode") || null,
-      GroupName: english.GroupName,
+      GroupName: trimmed("GroupName"),
       GroupType: validTypes.includes(groupType) ? groupType : "Business Group",
-      ContactPerson: english.ContactPerson,
+      ContactPerson: trimmed("ContactPerson") || null,
       Mobile: trimmed("Mobile") || null,
       MobileCountryCode: trimmed("MobileCountryCode") || null,
       Email: trimmed("Email") || null,
       GSTNo: trimmed("GSTIN").toUpperCase() || null,
       GSTINValidated: postInt(form, "GSTINValidated"),
-      AddrLine1: english.AddrLine1,
-      AddrLine2: english.AddrLine2,
-      AddrCity: english.AddrCity,
-      AddrState: english.AddrState,
+      AddrLine1: trimmed("AddrLine1") || null,
+      AddrLine2: trimmed("AddrLine2") || null,
+      AddrCity: trimmed("AddrCity") || null,
+      AddrState: trimmed("AddrState") || null,
       AddrStateCode: trimmed("AddrStateCode") || null,
       AddrPincode: trimmed("AddrPincode") || null,
-      Notes: english.Notes,
+      Notes: trimmed("Notes") || null,
       UpdatedBy: ctx.userUID,
     };
-    return { row, typed };
   }
 
-  // After commit: Tamil row (background), group dropdown cache and the members' customer cache entries.
-  private async afterSave(ctx: WriteContext, groupUID: number, typed: Record<GroupTextField, TypedText>, memberUIDs: number[]) {
-    this.background.run(`Tamil text for customer group ${groupUID}`, async () => {
-      const tamil: Record<string, string | null> = {};
-      for (const field of Object.keys(TEXT_FIELDS) as GroupTextField[]) tamil[field] = await this.translation.typedToTamil(typed[field]);
-      await this.groups.saveLangRow(groupUID, "ta", tamil, ctx.userUID);
-    });
-
+  // After commit: group dropdown cache and the members' customer cache entries.
+  private async afterSave(ctx: WriteContext, groupUID: number, memberUIDs: number[]) {
     const org = await this.orgSettings.get(ctx.orgUID);
     await this.refreshGroupCache(ctx.orgUID, org.OrgToken, groupUID);
     for (const customerUID of memberUIDs) await this.customerCache.refresh(ctx.orgUID, org.OrgToken, customerUID);
@@ -213,7 +182,7 @@ export class CustomerGroupWriteService {
   // The groups page shown after delete / status change (CI3 returned it rendered; here as data)
   private async pageAfterChange(dto: GroupIdDto, orgUID: number) {
     const pageNo = postInt(dto, "PageNo") || 1;
-    const { Data, TotalCount, PageNo, RowLimit, Stats } = await this.groupsRead.getPage(orgUID, pageNo, { langCode: "en" });
+    const { Data, TotalCount, PageNo, RowLimit, Stats } = await this.groupsRead.getPage(orgUID, pageNo, {});
     return { Data, TotalCount, PageNo, RowLimit, Stats };
   }
 }

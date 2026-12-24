@@ -633,11 +633,10 @@ export class ReportsRepository extends BaseRepository {
    * getCustomerOutstandingData / getSupplierOutstandingData / getCustomerAgeingData — parties with an open balance on
    * their invoices (103) or purchase bills (105), largest first (max 500). Ageing adds 0-30 … 120+ day buckets.
    */
-  async outstanding(orgUID: number, party: "C" | "S", langCode: string, withAgeing = false): Promise<Row[]> {
+  async outstanding(orgUID: number, party: "C" | "S", withAgeing = false): Promise<Row[]> {
     const p = party === "C"
-      ? { table: "Customers.CustomerTbl", lang: "Customers.CustomersTbl_Lang", key: "CustomerUID", name: "CustomerName", count: "InvoiceCount", module: 103 }
-      : { table: "Vendors.VendorTbl", lang: "Vendors.VendorTbl_Lang", key: "VendorUID", name: "VendorName", count: "BillCount", module: 105 };
-    const useLang = langCode !== "en";
+      ? { table: "Customers.CustomerTbl", key: "CustomerUID", name: "CustomerName", count: "InvoiceCount", module: 103 }
+      : { table: "Vendors.VendorTbl", key: "VendorUID", name: "VendorName", count: "BillCount", module: 105 };
     const open = "COALESCE(Ts.BalanceAmount, Ts.NetAmount)";
     const bucket = (range: string, alias: string) => `COALESCE(SUM(CASE WHEN DATEDIFF(CURDATE(), Ts.TransDate) ${range} THEN ${open} ELSE 0 END), 0) AS ${alias}`;
     const amounts = withAgeing
@@ -646,13 +645,12 @@ export class ReportsRepository extends BaseRepository {
       : ["COALESCE(SUM(Ts.NetAmount), 0) AS TotalBilled", "COALESCE(SUM(COALESCE(Ts.PaidAmount, 0)), 0) AS TotalPaid", `COALESCE(SUM(${open}), 0) AS TotalOutstanding`];
     return this.rows(
       `SELECT Party.${p.key},
-              ${useLang ? `COALESCE(MAX(L.Name), Party.Name)` : "Party.Name"} AS ${p.name},
+              Party.Name AS ${p.name},
               Party.MobileNumber,
               Party.Area,
               COUNT(DISTINCT Ts.TransUID) AS ${p.count},
               ${amounts.join(",\n              ")}
          FROM ${p.table} Party
-         ${useLang ? `LEFT JOIN ${p.lang} L ON L.${p.key} = Party.${p.key} AND L.LangCode = ?` : ""}
          JOIN Transaction.TransactionsTbl Ts
               ON  Ts.PartyUID  = Party.${p.key}
               AND Ts.PartyType = '${party}'
@@ -666,7 +664,7 @@ export class ReportsRepository extends BaseRepository {
        HAVING TotalOutstanding > 0.01
         ORDER BY TotalOutstanding DESC
         LIMIT 500`,
-      useLang ? [langCode, orgUID] : [orgUID]
+      [orgUID]
     );
   }
 

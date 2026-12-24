@@ -75,7 +75,7 @@ export class PurchaseReturnsController {
       "PRData, PRItems, TransactionCharges, VendorAddr, PRSerialsByProd, PRAttachments.",
   })
   async getFormData(@Query() dto: TransFormQueryDto) {
-    return ciSuccess(await this.returns.getFormData(dto.orgId, dto.langCode, postInt(dto, "TransUID")));
+    return ciSuccess(await this.returns.getFormData(dto.orgId, postInt(dto, "TransUID")));
   }
 
   @Post("addPurchaseReturn")

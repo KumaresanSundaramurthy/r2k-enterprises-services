@@ -31,7 +31,6 @@ class StorageWriteDto extends OrgUserContextDto {
   @ApiPropertyOptional({ type: Number, description: "Rows of the refreshed list page (default: the org's RowLimit)" }) @Allow() RowLimit?: string | number;
   @ApiPropertyOptional({ type: Number, description: "Page of the refreshed list (default 1)" }) @Allow() PageNo?: string | number;
   @ApiPropertyOptional({ type: String, description: "List filter as JSON: { SearchAllData, StorageType[] }" }) @Allow() Filter?: string;
-  @ApiPropertyOptional({ example: "en", description: "UI language of the refreshed list" }) @Allow() langCode?: string;
 }
 
 export class StorageFormDto extends StorageWriteDto {
