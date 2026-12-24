@@ -53,7 +53,7 @@ export class PurchasesController {
       "PurchItems, PurchAttachments, PurchSerialsByProd, VendorAddr, TransactionCharges; new from fromPurchaseOrder: POData, POItems.",
   })
   async getFormData(@Query() dto: PurchaseFormQueryDto) {
-    return ciSuccess(await this.purchases.getFormData(dto.orgId, dto.langCode, postInt(dto, "TransUID"), postInt(dto, "fromPurchaseOrder")));
+    return ciSuccess(await this.purchases.getFormData(dto.orgId, postInt(dto, "TransUID"), postInt(dto, "fromPurchaseOrder")));
   }
 
   @Post("addPurchase")

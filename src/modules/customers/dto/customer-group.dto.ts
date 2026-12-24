@@ -51,10 +51,6 @@ export class GroupListDto {
   @ValidateNested()
   Filter?: GroupListFilterDto;
 
-  @ApiPropertyOptional({ example: "en", description: "UI language code; 'en' (default) returns the base text" })
-  @IsOptional()
-  @Matches(/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/, { message: "langCode must be a language code such as 'en' or 'ta'" })
-  langCode: string = "en";
 }
 
 // The CI3 group form, field for field. Values are checked by the service so messages match CI3.

@@ -33,18 +33,17 @@ export class CustomerGroupsRepository extends BaseRepository {
   }
 
   // getGroupListPaginated — groups with member count, primary member and receivable/payable totals.
-  async listPaginated(orgUID: number, pageNo: number, limit: number, filter: GroupListFilterDto, langCode: string) {
+  async listPaginated(orgUID: number, pageNo: number, limit: number, filter: GroupListFilterDto) {
     const countRow = await this.applyListFilters(this.read("Customers.CustomerGroupTbl as CG").count({ cnt: "*" }), orgUID, filter).first();
     const totalCount = toInt(countRow?.cnt);
 
-    const useLang = BaseRepository.useLang(langCode);
     const query = this.read("Customers.CustomerGroupTbl as CG")
       .select(
         "CG.GroupUID as GroupUID",
         "CG.GroupCode as GroupCode",
-        this.langColumn(useLang, "CGL.GroupName", "CG.GroupName", "GroupName"),
+        "CG.GroupName as GroupName",
         "CG.GroupType as GroupType",
-        this.langColumn(useLang, "CGL.ContactPerson", "CG.ContactPerson", "ContactPerson"),
+        "CG.ContactPerson as ContactPerson",
         "CG.Mobile as Mobile",
         "CG.Email as Email",
         "CG.IsActive as IsActive",
@@ -62,11 +61,6 @@ export class CustomerGroupsRepository extends BaseRepository {
       .orderBy("CG.GroupName", "asc")
       .limit(limit)
       .offset(BaseRepository.offset(pageNo, limit));
-    if (useLang) {
-      query.leftJoin("Customers.CustomerGroupTbl_Lang as CGL", (on) => {
-        on.on("CGL.GroupUID", "CG.GroupUID").andOnVal("CGL.LangCode", "=", langCode);
-      });
-    }
     this.applyListFilters(query, orgUID, filter);
     const rows: Row[] = await query;
     await this.attachBalanceTotals(orgUID, rows);
@@ -130,13 +124,12 @@ export class CustomerGroupsRepository extends BaseRepository {
   }
 
   // getGroupMembers / getGroupOutstanding (same query in CI3) — members with their closing balance, primary first.
-  async findMembersWithBalance(orgUID: number, groupUID: number, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Customers.CustomerTbl as C")
+  async findMembersWithBalance(orgUID: number, groupUID: number): Promise<Row[]> {
+    return this.read("Customers.CustomerTbl as C")
       .select(
         "C.CustomerUID as CustomerUID",
-        this.langColumn(useLang, "CL.Name", "C.Name", "Name"),
-        this.langColumn(useLang, "CL.Area", "C.Area", "Area"),
+        "C.Name as Name",
+        "C.Area as Area",
         "C.MobileNumber as MobileNumber",
         "CGM.IsGroupPrimary as IsGroupPrimary",
         this.read.raw("IFNULL(??, 0) AS ??", ["COB.PendingBalance", "Balance"]),
@@ -153,12 +146,6 @@ export class CustomerGroupsRepository extends BaseRepository {
         { column: "CGM.IsGroupPrimary", order: "desc" },
         { column: "C.Name", order: "asc" },
       ]);
-    if (useLang) {
-      query.leftJoin("Customers.CustomersTbl_Lang as CL", (on) => {
-        on.on("CL.CustomerUID", "C.CustomerUID").andOnVal("CL.LangCode", "=", langCode);
-      });
-    }
-    return query;
   }
 
   // getGroupOverview — member count and the group's combined receivable / payable.
@@ -181,23 +168,11 @@ export class CustomerGroupsRepository extends BaseRepository {
   }
 
   // getActiveGroupsForDropdown
-  async findActiveForDropdown(orgUID: number, langCode: string): Promise<GroupDropdownRow[]> {
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Customers.CustomerGroupTbl as cg")
-      .select(
-        "cg.GroupUID as GroupUID",
-        this.langColumn(useLang, "cgl.GroupName", "cg.GroupName", "GroupName"),
-        "cg.GroupCode as GroupCode",
-        "cg.GroupType as GroupType"
-      )
+  async findActiveForDropdown(orgUID: number): Promise<GroupDropdownRow[]> {
+    return this.read("Customers.CustomerGroupTbl as cg")
+      .select("cg.GroupUID as GroupUID", "cg.GroupName as GroupName", "cg.GroupCode as GroupCode", "cg.GroupType as GroupType")
       .where({ "cg.OrgUID": orgUID, "cg.IsActive": 1, "cg.IsDeleted": 0 })
       .orderBy("cg.GroupName", "asc");
-    if (useLang) {
-      query.leftJoin("Customers.CustomerGroupTbl_Lang as cgl", (on) => {
-        on.on("cgl.GroupUID", "cg.GroupUID").andOnVal("cgl.LangCode", "=", langCode);
-      });
-    }
-    return query;
   }
 
   // getGroupTypes — type names for a module, or CI3's default list when none are configured.
@@ -254,14 +229,6 @@ export class CustomerGroupsRepository extends BaseRepository {
     if (memberUIDs.length > 0) removed.whereNotIn("CustomerUID", memberUIDs);
     await removed.update({ IsDeleted: 1, UpdatedBy: userUID });
     await this.assignMembers(trx, orgUID, groupUID, memberUIDs, primaryUID, userUID);
-  }
-
-  // saveCustomerGroupLangRow — translated group text (one row per group and language).
-  async saveLangRow(groupUID: number, langCode: string, text: Record<string, string | null>, userUID: number): Promise<void> {
-    await this.writer()("Customers.CustomerGroupTbl_Lang")
-      .insert({ GroupUID: groupUID, LangCode: langCode, ...text, CreatedBy: userUID, UpdatedBy: userUID })
-      .onConflict(["GroupUID", "LangCode"])
-      .merge([...Object.keys(text), "UpdatedBy"]);
   }
 
   // Shared by the count and the data query, so both always use the same conditions.

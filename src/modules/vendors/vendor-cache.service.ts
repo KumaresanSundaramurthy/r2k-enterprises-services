@@ -74,10 +74,10 @@ export class VendorCacheService {
 
   // One vendor's cache entry; null when the vendor is not found
   private async buildEntry(orgUID: number, vendorUID: number): Promise<Record<string, unknown> | null> {
-    const vendor = await this.vendors.findDetail(orgUID, vendorUID, "en");
+    const vendor = await this.vendors.findDetail(orgUID, vendorUID);
     if (!vendor) return null;
 
-    const [addresses, opening] = await Promise.all([this.vendors.findAddresses(vendorUID, "en"), this.vendors.findOpeningBalance(orgUID, vendorUID)]);
+    const [addresses, opening] = await Promise.all([this.vendors.findAddresses(vendorUID), this.vendors.findOpeningBalance(orgUID, vendorUID)]);
     // PendingBalance is the running balance; the ledger balance is used only when there is no balance row yet
     const closing = opening
       ? { balance: Number(opening.PendingBalance ?? 0), type: opening.PendingBalType }

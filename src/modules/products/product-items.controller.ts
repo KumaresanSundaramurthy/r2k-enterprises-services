@@ -47,7 +47,7 @@ export class ProductItemsController {
   @Get("getProductList/:pageNo")
   @ApiParam({ name: "pageNo", description: "1-based page number (0 or invalid = 1)" })
   @ApiOperation({ summary: "Items tab page (Data, TotalCount, PageNo, RowLimit, UIDs)" })
-  // Argument order sets the Swagger parameter order: orgId, pageNo, RowLimit, Filter, langCode
+  // Argument order sets the Swagger parameter order: orgId, pageNo, RowLimit, Filter
   async getProductList(@Query() org: OrgContextDto, @Param("pageNo") pageNo: string, @Query() dto: ProductListDto) {
     return ciSuccess(await this.items.getPage(org.orgId, Number(pageNo) || 1, 0, dto));
   }
@@ -62,7 +62,7 @@ export class ProductItemsController {
   @Get("retrieveProductDetails")
   @ApiOperation({ summary: "One product with rental config, images and variants (edit form)" })
   async retrieveProductDetails(@Query() dto: ItemQueryDto) {
-    return ciSuccess(await this.items.getDetail(dto.orgId, postInt(dto, "ItemUID"), dto.langCode));
+    return ciSuccess(await this.items.getDetail(dto.orgId, postInt(dto, "ItemUID")));
   }
 
   @Post("addProductData")
@@ -113,7 +113,7 @@ export class ProductItemsController {
   @Get("getItemsForBOM")
   @ApiOperation({ summary: "Combo component search: up to 50 items (Items)" })
   async getItemsForBOM(@Query() dto: BomSearchDto) {
-    return ciSuccess(await this.items.itemsForBOM(dto.orgId, dto.search, dto.langCode));
+    return ciSuccess(await this.items.itemsForBOM(dto.orgId, dto.search));
   }
 
   @Post("addComboItem")
@@ -135,13 +135,13 @@ export class ProductItemsController {
   @Get("retrieveComboDetails")
   @ApiOperation({ summary: "Combo item with its components (Data, Components)" })
   async retrieveComboDetails(@Query() dto: ComboQueryDto) {
-    return ciSuccess(await this.items.getCombo(dto.orgId, postInt(dto, "ComboUID"), dto.langCode));
+    return ciSuccess(await this.items.getCombo(dto.orgId, postInt(dto, "ComboUID")));
   }
 
   @Get("getTransComboComponents")
   @ApiOperation({ summary: "Combo components with selling price, for the transaction forms (Components)" })
   async getTransComboComponents(@Query() dto: ProductQueryDto) {
-    return ciSuccess(await this.items.getComboComponents(postInt(dto, "ProductUID"), dto.langCode));
+    return ciSuccess(await this.items.getComboComponents(postInt(dto, "ProductUID")));
   }
 
   @Get("getVariantStock")
@@ -171,7 +171,7 @@ export class ProductItemsController {
   @Post("getDropdownCache")
   @ApiOperation({ summary: "Lookup lists of the product form (Data: primaryUnit, discType, prodType, prodTax, taxDetails, categories, brands)" })
   async getDropdownCache(@Body() dto: DropdownCacheDto) {
-    return ciSuccess(await this.items.getDropdowns(dto.orgId, dto.fields, dto.langCode));
+    return ciSuccess(await this.items.getDropdowns(dto.orgId, dto.fields));
   }
 
   @Post("syncProductsCache")
@@ -188,7 +188,7 @@ export class ProductItemsController {
   @ApiParam({ name: "tab", enum: ["overview", "transactions", "stock", "history"] })
   @ApiOperation({ summary: "Product profile tab as data (Tab, Data; transactions: Rows) — CI3 returned HTML" })
   async getProductProfileTab(@Param("uid") uid: string, @Param("tab") tab: string, @Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.profile.getTab(dto.orgId, Number(uid), tab, dto.langCode));
+    return ciSuccess(await this.profile.getTab(dto.orgId, Number(uid), tab));
   }
 
   @Get("getAttachments")

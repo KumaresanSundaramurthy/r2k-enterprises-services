@@ -15,6 +15,7 @@ export class IncomeFormDto extends EntryChangeDto {
   @ApiProperty({ type: Number }) @Allow() Amount?: string | number;
   @ApiPropertyOptional({ type: Number }) @Allow() CategoryUID?: string | number;
   @ApiPropertyOptional() @Allow() Notes?: string;
+  @ApiPropertyOptional({ type: Number }) @Allow() CostCenterUID?: string | number;
   @ApiPropertyOptional({ type: Number, description: "addIncome: 1 = received now (payment fields required)" }) @Allow() IsReceived?: string | number;
   @ApiPropertyOptional({ type: Number }) @Allow() PaymentTypeUID?: string | number;
   @ApiPropertyOptional({ type: Number, description: "Empty = the cash account" }) @Allow() BankAccountUID?: string | number;

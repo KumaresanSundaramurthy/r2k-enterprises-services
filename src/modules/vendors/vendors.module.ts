@@ -7,7 +7,6 @@ import { VendorGroupsRepository } from "./vendor-groups.repository";
 import { VendorGroupsService } from "./vendor-groups.service";
 import { VendorProfileRepository } from "./vendor-profile.repository";
 import { VendorProfileService } from "./vendor-profile.service";
-import { VendorTranslationService } from "./vendor-translation.service";
 import { VendorWriteService } from "./vendor-write.service";
 import { VendorsController } from "./vendors.controller";
 import { VendorsRepository } from "./vendors.repository";
@@ -22,7 +21,6 @@ import { VendorsService } from "./vendors.service";
     VendorProfileRepository,
     VendorCacheService,
     VendorAttachmentService,
-    VendorTranslationService,
     VendorsRepository,
     VendorGroupsService,
     VendorGroupWriteService,

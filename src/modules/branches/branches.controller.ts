@@ -27,7 +27,7 @@ export class BranchesController {
   @Get("getPageDetails/:pageNo")
   @ApiParam({ name: "pageNo", description: "1-based page number (0 or invalid = 1)" })
   @ApiOperation({ summary: "Branch list page, head office first (Data, TotalCount, PageNo, RowLimit)" })
-  // Argument order sets the Swagger parameter order: orgId, pageNo, RowLimit, Filter, langCode
+  // Argument order sets the Swagger parameter order: orgId, pageNo, RowLimit, Filter
   async getPageDetails(@Query() org: OrgContextDto, @Param("pageNo") pageNo: string, @Query() dto: BranchListDto) {
     return ciSuccess(await this.branches.getPage(org.orgId, Math.max(1, Number(pageNo) || 1), dto));
   }

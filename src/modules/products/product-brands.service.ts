@@ -10,7 +10,7 @@ import { CategoryListDto } from "./dto/product-list.dto";
 import { BrandBulkDeleteDto, BrandFormDto, BrandIdDto } from "./dto/product-write.dto";
 import { ProductAttachmentService, UploadedFile } from "./product-attachment.service";
 import { ProductCacheService } from "./product-cache.service";
-import { BRAND_LANG, ProductMastersRepository } from "./product-masters.repository";
+import { ProductMastersRepository } from "./product-masters.repository";
 import { ProductTextService } from "./product-text.service";
 
 // CI3 Formvalidation_model::brandValidateForm
@@ -37,7 +37,7 @@ export class ProductBrandsService {
   async getPage(orgUID: number, pageNo: number, dto: CategoryListDto) {
     const rowLimit = await this.orgSettings.resolveRowLimit(orgUID, dto.RowLimit);
     const page = Math.max(1, pageNo);
-    const result = await this.masters.listBrands(orgUID, page, rowLimit, dto.Filter ?? {}, dto.langCode);
+    const result = await this.masters.listBrands(orgUID, page, rowLimit, dto.Filter ?? {});
     return { Data: result.rows, TotalCount: result.totalCount, PageNo: page, RowLimit: rowLimit };
   }
 
@@ -65,7 +65,6 @@ export class ProductBrandsService {
       ? (await this.masters.updateBrands(ctx.orgUID, [brandUID], row), brandUID)
       : await this.masters.insertBrand({ ...row, BrandToken: randomUUID(), CreatedBy: ctx.userUID });
 
-    this.text.scheduleTamil(`brand ${uid}`, names.typed, (name, description) => this.masters.saveLangRow(BRAND_LANG, uid, "ta", name, description, ctx.userUID));
     // Also refreshes the brand's cache entry (its images are part of it)
     await this.attachments.apply(ctx, "Brand", uid, postString(form, "BrandAttachDeleteUIDs"), files);
     await this.audit.log(ctx, {

@@ -2,16 +2,14 @@ import { Injectable } from "@nestjs/common";
 import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { toInt } from "../../common/utils/php-compat";
-import { BackgroundTaskService } from "../../core/background/background-task.service";
 import { DatabaseService } from "../../core/database/database.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { WriteContext } from "../../core/request/write-context";
 import { CiValidationError } from "../../core/response/ci-response";
 import { postFlag, postInt } from "../../core/utils/form-values";
-import { TranslationService } from "../../libraries/translation/translation.service";
 import { ErpSessionContext } from "../../auth/interfaces/erp-session.interface";
 import { BranchFormDto, BranchIdDto, BranchListDto, BranchStatusDto } from "./dto/branch.dto";
-import { BRANCH_TEXT_FIELDS, BranchesRepository, BranchTextField, Row } from "./branches.repository";
+import { BranchesRepository, Row } from "./branches.repository";
 
 // CI3 Branches controller (Settings → Branches page and the navbar branch switcher).
 @Injectable()
@@ -20,8 +18,6 @@ export class BranchesService {
     private readonly repo: BranchesRepository,
     private readonly db: DatabaseService,
     private readonly orgSettings: OrgSettingsService,
-    private readonly translation: TranslationService,
-    private readonly background: BackgroundTaskService,
     private readonly redis: RedisService,
     private readonly upstash: UpstashService
   ) {}
@@ -29,7 +25,7 @@ export class BranchesService {
   // getPageDetails — one page of branches; the CI3 JS builds the rows and pagination
   async getPage(orgUID: number, pageNo: number, dto: BranchListDto) {
     const rowLimit = await this.orgSettings.resolveRowLimit(orgUID, dto.RowLimit);
-    const result = await this.repo.listPaginated(orgUID, rowLimit, BranchesService.offset(pageNo, rowLimit), (dto.Filter?.Search ?? "").trim(), dto.langCode);
+    const result = await this.repo.listPaginated(orgUID, rowLimit, BranchesService.offset(pageNo, rowLimit), (dto.Filter?.Search ?? "").trim());
     return { Data: result.rows, TotalCount: result.totalCount, PageNo: pageNo, RowLimit: rowLimit };
   }
 
@@ -38,21 +34,16 @@ export class BranchesService {
     return { Data: await this.repo.branchTypes() };
   }
 
-  // save — create or update; Tamil text is stored in English and the Tamil row is written in the background
+  // save — create or update
   async save(form: BranchFormDto, ctx: WriteContext) {
     const { orgUID, userUID } = ctx;
     let branchUID = postInt(form, "BranchUID");
     const isUpdate = branchUID > 0;
 
-    const typed = {} as Record<BranchTextField, string>;
-    const english = {} as Record<BranchTextField, string>;
-    for (const field of BRANCH_TEXT_FIELDS) {
-      typed[field] = String(form[field] ?? "").trim();
-      english[field] = this.translation.detectLang(typed[field]) === "ta" ? await this.translation.translate(typed[field], "ta", "en") : typed[field];
-    }
+    const name = String(form.Name ?? "").trim();
     const code = String(form.BranchCode ?? "").trim().toUpperCase();
 
-    if (!english.Name) throw new CiValidationError("Branch name is required.");
+    if (!name) throw new CiValidationError("Branch name is required.");
     if (!code) throw new CiValidationError("Branch code is required.");
     if (await this.repo.codeExists(orgUID, code, branchUID)) throw new CiValidationError(`Branch code "${code}" is already in use.`);
 
@@ -60,7 +51,14 @@ export class BranchesService {
     const text = (key: keyof BranchFormDto) => String(form[key] ?? "").trim();
     const data: Row = {
       OrgUID: orgUID,
-      ...english,
+      Name: name,
+      ShortDescription: text("ShortDescription"),
+      ContactPerson: text("ContactPerson"),
+      AddressLine1: text("AddressLine1"),
+      AddressLine2: text("AddressLine2"),
+      StateText: text("StateText"),
+      CityText: text("CityText"),
+      Landmark: text("Landmark"),
       BranchCode: code,
       BranchTypeUID: postInt(form, "BranchTypeUID") || null,
       MobileNumber: text("MobileNumber"),
@@ -89,7 +87,6 @@ export class BranchesService {
       else branchUID = await this.repo.insert({ ...data, CreatedBy: userUID }, trx);
     });
 
-    this.scheduleTamilRow(branchUID, typed, english, userUID);
     return { Message: isUpdate ? "Branch updated." : "Branch created." };
   }
 
@@ -138,18 +135,6 @@ export class BranchesService {
     const payload = { ...session.data, Org: { ...org, BranchUID: branchUID, BranchName: branchName, BranchCode: branchCode } };
     await this.upstash.set(session.key, payload, Number(process.env.LOGIN_EXPIRE_SECS) || 7200);
     return { Message: `Switched to ${branchName}`, BranchUID: branchUID, BranchName: branchName, BranchCode: branchCode };
-  }
-
-  // _triggerBranchLangSave — the language is taken from the name: Tamil input is kept, English is translated
-  private scheduleTamilRow(branchUID: number, typed: Record<BranchTextField, string>, english: Record<BranchTextField, string>, userUID: number): void {
-    const typedTamil = this.translation.detectLang(typed.Name) === "ta";
-    this.background.run(`Tamil text for branch ${branchUID}`, async () => {
-      const tamil = {} as Record<BranchTextField, string | null>;
-      for (const field of BRANCH_TEXT_FIELDS) {
-        tamil[field] = (typedTamil ? typed[field] : await this.translation.translate(english[field], "en", "ta")) || null;
-      }
-      await this.repo.saveLangRow(branchUID, "ta", tamil, userUID);
-    });
   }
 
   private static offset(pageNo: number, limit: number): number {

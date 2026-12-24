@@ -6,7 +6,6 @@ import { DatabaseService } from "../../core/database/database.service";
 
 export type Row = Record<string, unknown>;
 
-// Text columns that have a Tamil copy in BranchesTbl_Lang
 export const BRANCH_TEXT_FIELDS = ["Name", "ShortDescription", "ContactPerson", "AddressLine1", "AddressLine2", "StateText", "CityText", "Landmark"] as const;
 export type BranchTextField = (typeof BRANCH_TEXT_FIELDS)[number];
 
@@ -18,8 +17,7 @@ export class BranchesRepository extends BaseRepository {
   }
 
   // getBranchListPaginated — head office first, then by name; Search matches name, code or GSTIN
-  async listPaginated(orgUID: number, limit: number, offset: number, search: string, langCode: string): Promise<{ rows: Row[]; totalCount: number }> {
-    const useLang = BaseRepository.useLang(langCode);
+  async listPaginated(orgUID: number, limit: number, offset: number, search: string): Promise<{ rows: Row[]; totalCount: number }> {
     const base = () => {
       const qb = this.read("Organisation.BranchesTbl as b")
         .leftJoin("Organisation.BranchTypesTbl as bt", "bt.BranchTypeUID", "b.BranchTypeUID")
@@ -27,16 +25,15 @@ export class BranchesRepository extends BaseRepository {
       if (search) this.whereAnyLike(qb, ["b.Name", "b.BranchCode", "b.GSTIN"], search);
       return qb;
     };
-    const text = (field: BranchTextField) => this.langColumn(useLang, `bl.${field}`, `b.${field}`, field);
 
     const countRow = await base().count({ total: "*" }).first();
     const query = base()
       .select(
         "b.BranchUID as BranchUID",
-        text("Name"),
+        "b.Name as Name",
         "b.BranchCode as BranchCode",
-        text("ShortDescription"),
-        text("ContactPerson"),
+        "b.ShortDescription as ShortDescription",
+        "b.ContactPerson as ContactPerson",
         "b.MobileNumber as MobileNumber",
         "b.AlternateNumber as AlternateNumber",
         "b.CountryCode as CountryCode",
@@ -47,14 +44,14 @@ export class BranchesRepository extends BaseRepository {
         "b.BranchTypeUID as BranchTypeUID",
         "b.IsHeadOffice as IsHeadOffice",
         "b.IsActive as IsActive",
-        text("AddressLine1"),
-        text("AddressLine2"),
+        "b.AddressLine1 as AddressLine1",
+        "b.AddressLine2 as AddressLine2",
         "b.Pincode as Pincode",
-        text("Landmark"),
+        "b.Landmark as Landmark",
         "b.StateId as StateId",
-        text("StateText"),
+        "b.StateText as StateText",
         "b.CityId as CityId",
-        text("CityText"),
+        "b.CityText as CityText",
         "b.IsWarehouse as IsWarehouse",
         "b.IsDispatchPoint as IsDispatchPoint",
         "b.IsSalesPoint as IsSalesPoint",
@@ -69,28 +66,16 @@ export class BranchesRepository extends BaseRepository {
       ])
       .limit(limit)
       .offset(offset);
-    if (useLang) {
-      query.leftJoin("Organisation.BranchesTbl_Lang as bl", (on) => {
-        on.on("bl.BranchUID", "b.BranchUID").andOnVal("bl.LangCode", "=", langCode);
-      });
-    }
     return { rows: await query, totalCount: toInt(countRow?.total) };
   }
 
   // getBranchList — active branches for dropdowns
-  async listActive(orgUID: number, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Organisation.BranchesTbl as b")
-      .select("b.BranchUID as BranchUID", this.langColumn(useLang, "bl.Name", "b.Name", "Name"), "b.BranchCode as BranchCode", "b.IsHeadOffice as IsHeadOffice")
+  async listActive(orgUID: number): Promise<Row[]> {
+    return this.read("Organisation.BranchesTbl as b")
+      .select("b.BranchUID as BranchUID", "b.Name as Name", "b.BranchCode as BranchCode", "b.IsHeadOffice as IsHeadOffice")
       .where({ "b.OrgUID": orgUID, "b.IsDeleted": 0, "b.IsActive": 1 })
       .orderBy("b.IsHeadOffice", "desc")
-      .orderBy(useLang ? this.read.raw("COALESCE(bl.Name, b.Name)") : "b.Name", "asc");
-    if (useLang) {
-      query.leftJoin("Organisation.BranchesTbl_Lang as bl", (on) => {
-        on.on("bl.BranchUID", "b.BranchUID").andOnVal("bl.LangCode", "=", langCode);
-      });
-    }
-    return query;
+      .orderBy("b.Name", "asc");
   }
 
   // getBranchTypesList
@@ -128,12 +113,4 @@ export class BranchesRepository extends BaseRepository {
     await this.writer(trx)("Organisation.BranchesTbl").where({ OrgUID: orgUID, IsDeleted: 0 }).update({ IsHeadOffice: 0, UpdatedBy: userUID });
   }
 
-  // saveBranchLangRow — upsert of the translated text
-  async saveLangRow(branchUID: number, langCode: string, text: Record<BranchTextField, string | null>, userUID: number): Promise<void> {
-    await this.db
-      .write("Organisation.BranchesTbl_Lang")
-      .insert({ BranchUID: branchUID, LangCode: langCode, ...text, CreatedBy: userUID, UpdatedBy: userUID })
-      .onConflict()
-      .merge([...BRANCH_TEXT_FIELDS, "UpdatedBy"]);
-  }
 }

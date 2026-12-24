@@ -24,20 +24,20 @@ export class StorageController {
   @Get("getPageData")
   @ApiOperation({ summary: "Page data: EnableStorage, StorageTypeInfo and the first page (Data, TotalCount, PageNo, RowLimit)" })
   async getPageData(@Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.storage.getPageData(dto.orgId, dto.langCode));
+    return ciSuccess(await this.storage.getPageData(dto.orgId));
   }
 
   @Get(["getStorageList", "getStorageList/:pageNo"])
   @ApiParam({ name: "pageNo", required: false, description: "1-based page number (or PageNo in the query)" })
   @ApiOperation({ summary: "One list page (Data with the image Url, TotalCount, PageNo, RowLimit)" })
   async getStorageList(@Param("pageNo") pageNo: string | undefined, @Query() dto: StorageListDto) {
-    return ciSuccess(await this.storage.getPage(dto.orgId, pageOf(pageNo, dto), dto.RowLimit, dto.Filter ?? {}, dto.langCode));
+    return ciSuccess(await this.storage.getPage(dto.orgId, pageOf(pageNo, dto), dto.RowLimit, dto.Filter ?? {}));
   }
 
   @Get("getAllStorage")
   @ApiOperation({ summary: "Every storage of the org, for the products page's storage filter (Storage)" })
   async getAllStorage(@Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.storage.getAll(dto.orgId, dto.langCode));
+    return ciSuccess(await this.storage.getAll(dto.orgId));
   }
 
   @Post("addStorageData")

@@ -41,16 +41,16 @@ export class DeliveryChallansService {
   }
 
   // create / edit form data. New: from a sales order (fromSalesOrder) or a challan to clone (fromClone)
-  async getFormData(orgUID: number, langCode: string, transUID: number, fromSalesOrderUID: number, fromCloneUID: number) {
+  async getFormData(orgUID: number, transUID: number, fromSalesOrderUID: number, fromCloneUID: number) {
     if (transUID > 0) {
       const [basics, challan, items, files, charges] = await Promise.all([
-        this.engine.formBasics(DELIVERY_CHALLAN, orgUID, langCode, "list"),
-        this.engine.document(DELIVERY_CHALLAN, orgUID, transUID, langCode),
+        this.engine.formBasics(DELIVERY_CHALLAN, orgUID, "list"),
+        this.engine.document(DELIVERY_CHALLAN, orgUID, transUID),
         this.engine.items(orgUID, transUID),
         this.engine.attachmentsOf(orgUID, transUID),
         this.engine.chargesOf(orgUID, transUID),
       ]);
-      const address = await this.engine.customerAddress(Number(challan.PartyUID), langCode);
+      const address = await this.engine.customerAddress(Number(challan.PartyUID));
       return { ...basics, DCData: challan, DCItems: items, CustAddr: address, DCAttachments: files, TransactionCharges: charges, IsEditMode: true };
     }
     const source = async (kind: typeof SALES_ORDER, sourceUID: number) => {
@@ -59,7 +59,7 @@ export class DeliveryChallansService {
       return [doc, doc ? await this.engine.items(orgUID, sourceUID) : []] as const;
     };
     const [basics, [order, orderItems], [clone, cloneItems]] = await Promise.all([
-      this.engine.formBasics(DELIVERY_CHALLAN, orgUID, langCode, "list"),
+      this.engine.formBasics(DELIVERY_CHALLAN, orgUID, "list"),
       source(SALES_ORDER, fromSalesOrderUID),
       source(DELIVERY_CHALLAN, fromCloneUID),
     ]);

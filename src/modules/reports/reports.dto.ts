@@ -24,12 +24,10 @@ export class SupplierLedgerDto extends ReportRangeDto {
 
 export class ExportCustomerLedgerDto extends CustomerLedgerDto {
   @ApiProperty({ enum: EXPORT_TYPES }) @Allow() Type!: ExportType;
-  @ApiPropertyOptional() @Allow() langCode?: string;
 }
 
 export class ExportSupplierLedgerDto extends SupplierLedgerDto {
   @ApiProperty({ enum: EXPORT_TYPES }) @Allow() Type!: ExportType;
-  @ApiPropertyOptional() @Allow() langCode?: string;
 }
 
 export class BankStatementDto extends ReportRangeDto {

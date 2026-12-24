@@ -24,18 +24,16 @@ export class CustomersRepository extends BaseRepository {
     super(db);
   }
 
-  // getCustomerListPaginated — count + page of rows, with translations and attachment previews.
+  // getCustomerListPaginated — count + page of rows, with attachment previews.
   async listPaginated(
     orgUID: number,
     pageNo: number,
     limit: number,
-    filter: CustomerListFilterDto,
-    langCode: string
+    filter: CustomerListFilterDto
   ): Promise<CustomerListResult> {
     const countRow = await this.applyListFilters(this.read("Customers.CustomerTbl as Customers").count({ cnt: "*" }), orgUID, filter).first();
     const totalCount = toInt(countRow?.cnt);
 
-    const useLang = BaseRepository.useLang(langCode);
     const query = this.read("Customers.CustomerTbl as Customers")
       .select(
         "Customers.CustomerUID as TablePrimaryUID",
@@ -43,25 +41,25 @@ export class CustomersRepository extends BaseRepository {
         "Customers.OrgUID as OrgUID",
         "Customers.SalutationUID as SalutationUID",
         "Sal.SalutationName as SalutationName",
-        this.langColumn(useLang, "CL.Name", "Customers.Name", "Name"),
-        this.langColumn(useLang, "CL.Area", "Customers.Area", "Area"),
+        "Customers.Name as Name",
+        "Customers.Area as Area",
         "Customers.CountryISO2 as CountryISO2",
         "Customers.CountryCode as CountryCode",
         "Customers.MobileNumber as MobileNumber",
         "Customers.EmailAddress as EmailAddress",
         "Customers.GSTIN as GSTIN",
         "Customers.GSTINValidated as GSTINValidated",
-        this.langColumn(useLang, "CL.CompanyName", "Customers.CompanyName", "CompanyName"),
+        "Customers.CompanyName as CompanyName",
         "Customers.DebitCreditType as DebitCreditType",
         "Customers.DebitCreditAmount as DebitCreditAmount",
         "Customers.Image as Image",
         "Customers.PANNumber as PANNumber",
-        this.langColumn(useLang, "CL.ContactPerson", "Customers.ContactPerson", "ContactPerson"),
+        "Customers.ContactPerson as ContactPerson",
         "Customers.DateOfBirth as DateOfBirth",
         "Customers.DiscountPercent as DiscountPercent",
         "Customers.CreditPeriod as CreditPeriod",
         "Customers.CreditLimit as CreditLimit",
-        this.langColumn(useLang, "CL.Notes", "Customers.Notes", "Notes"),
+        "Customers.Notes as Notes",
         "Customers.Tags as Tags",
         "Customers.CCEmails as CCEmails",
         "Customers.CustomerTypeUID as CustomerTypeUID",
@@ -72,10 +70,10 @@ export class CustomersRepository extends BaseRepository {
         this.read.raw("IFNULL(??, 0.00) AS ??", ["COB.PendingBalance", "ClosingBalance"]),
         this.read.raw("IFNULL(??, 'Debit') AS ??", ["COB.PendingBalType", "ClosingBalanceType"]),
         "CT.TypeName as CustomerTypeName",
-        this.langColumn(useLang, "CAL.Line1", "ShipAddr.Line1", "ShipLine1"),
-        this.langColumn(useLang, "CAL.Line2", "ShipAddr.Line2", "ShipLine2"),
-        this.langColumn(useLang, "CAL.CityText", "ShipAddr.CityText", "ShipCity"),
-        this.langColumn(useLang, "CAL.StateText", "ShipAddr.StateText", "ShipState"),
+        "ShipAddr.Line1 as ShipLine1",
+        "ShipAddr.Line2 as ShipLine2",
+        "ShipAddr.CityText as ShipCity",
+        "ShipAddr.StateText as ShipState",
         "ShipAddr.Pincode as ShipPincode"
       )
       .leftJoin("Users.UserTbl as User", "User.UserUID", "Customers.UpdatedBy")
@@ -94,15 +92,6 @@ export class CustomersRepository extends BaseRepository {
       .leftJoin("Global.SalutationTbl as Sal", (on) => {
         on.on("Sal.SalutationUID", "Customers.SalutationUID").andOnVal("Sal.IsDeleted", "=", 0);
       });
-    if (useLang) {
-      query
-        .leftJoin("Customers.CustomersTbl_Lang as CL", (on) => {
-          on.on("CL.CustomerUID", "Customers.CustomerUID").andOnVal("CL.LangCode", "=", langCode);
-        })
-        .leftJoin("Customers.CustAddressTbl_Lang as CAL", (on) => {
-          on.on("CAL.CustAddressUID", "ShipAddr.CustAddressUID").andOnVal("CAL.LangCode", "=", langCode);
-        });
-    }
     this.applyListFilters(query, orgUID, filter);
 
     if (filter.NameSorting) query.orderBy("Customers.Name", filter.NameSorting === 1 ? "asc" : "desc");
@@ -117,33 +106,32 @@ export class CustomersRepository extends BaseRepository {
   }
 
   // getCustomers — one customer with its opening balance and group membership.
-  async findDetail(orgUID: number, customerUID: number, langCode: string): Promise<Row | null> {
-    const useLang = BaseRepository.useLang(langCode);
+  async findDetail(orgUID: number, customerUID: number): Promise<Row | null> {
     const query = this.read("Customers.CustomerTbl as Customers")
       .select(
         "Customers.CustomerUID as CustomerUID",
         "Customers.OrgUID as OrgUID",
         "Customers.SalutationUID as SalutationUID",
-        this.langColumn(useLang, "CL.Name", "Customers.Name", "Name"),
-        this.langColumn(useLang, "CL.Area", "Customers.Area", "Area"),
+        "Customers.Name as Name",
+        "Customers.Area as Area",
         "Customers.CountryISO2 as CountryISO2",
         "Customers.CountryCode as CountryCode",
         "Customers.MobileNumber as MobileNumber",
         "Customers.EmailAddress as EmailAddress",
         "Customers.GSTIN as GSTIN",
-        this.langColumn(useLang, "CL.CompanyName", "Customers.CompanyName", "CompanyName"),
+        "Customers.CompanyName as CompanyName",
         "Customers.WorkPhone as WorkPhone",
         "Customers.LandlineNumber as LandlineNumber",
         "Customers.DebitCreditType as DebitCreditType",
         "Customers.DebitCreditAmount as DebitCreditAmount",
         "Customers.Image as Image",
         "Customers.PANNumber as PANNumber",
-        this.langColumn(useLang, "CL.ContactPerson", "Customers.ContactPerson", "ContactPerson"),
+        "Customers.ContactPerson as ContactPerson",
         "Customers.DateOfBirth as DateOfBirth",
         "Customers.DiscountPercent as DiscountPercent",
         "Customers.CreditPeriod as CreditPeriod",
         "Customers.CreditLimit as CreditLimit",
-        this.langColumn(useLang, "CL.Notes", "Customers.Notes", "Notes"),
+        "Customers.Notes as Notes",
         "Customers.Tags as Tags",
         "Customers.CCEmails as CCEmails",
         "Customers.AllowPortalAccess as AllowPortalAccess",
@@ -153,7 +141,6 @@ export class CustomersRepository extends BaseRepository {
         "Customers.CreatedOn as CreatedOn",
         "Customers.CustomerNumber as CustomerNumber",
         "Customers.UpdatedOn as UpdatedOn",
-        // Opening balance from CustOpeningBalanceTbl (source of truth), falling back to the customer row
         this.read.raw("COALESCE(??, ??) AS ??", ["COB.OpeningBalance", "Customers.DebitCreditAmount", "OpeningBalance"]),
         this.read.raw("COALESCE(??, ??, 'Debit') AS ??", ["COB.OpeningBalType", "Customers.DebitCreditType", "OpeningBalType"])
       )
@@ -169,39 +156,27 @@ export class CustomersRepository extends BaseRepository {
         "Customers.IsDeleted": 0,
         "Customers.IsActive": 1,
       });
-    if (useLang) {
-      query.leftJoin("Customers.CustomersTbl_Lang as CL", (on) => {
-        on.on("CL.CustomerUID", "Customers.CustomerUID").andOnVal("CL.LangCode", "=", langCode);
-      });
-    }
     const row = await query.first();
     return row ?? null;
   }
 
   // getCustomerAddress — billing and shipping rows.
-  async findAddresses(customerUID: number, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Customers.CustAddressTbl as CustAddress")
+  async findAddresses(customerUID: number): Promise<Row[]> {
+    return this.read("Customers.CustAddressTbl as CustAddress")
       .select(
         "CustAddress.CustAddressUID as CustAddressUID",
         "CustAddress.OrgUID as OrgUID",
         "CustAddress.CustomerUID as CustomerUID",
         "CustAddress.AddressType as AddressType",
-        this.langColumn(useLang, "CAL.Line1", "CustAddress.Line1", "Line1"),
-        this.langColumn(useLang, "CAL.Line2", "CustAddress.Line2", "Line2"),
+        "CustAddress.Line1 as Line1",
+        "CustAddress.Line2 as Line2",
         "CustAddress.Pincode as Pincode",
         "CustAddress.City as City",
-        this.langColumn(useLang, "CAL.CityText", "CustAddress.CityText", "CityText"),
+        "CustAddress.CityText as CityText",
         "CustAddress.State as State",
-        this.langColumn(useLang, "CAL.StateText", "CustAddress.StateText", "StateText")
+        "CustAddress.StateText as StateText"
       )
       .where({ "CustAddress.CustomerUID": customerUID, "CustAddress.IsDeleted": 0, "CustAddress.IsActive": 1 });
-    if (useLang) {
-      query.leftJoin("Customers.CustAddressTbl_Lang as CAL", (on) => {
-        on.on("CAL.CustAddressUID", "CustAddress.CustAddressUID").andOnVal("CAL.LangCode", "=", langCode);
-      });
-    }
-    return query;
   }
 
   // getCustomerBankInfo
@@ -230,22 +205,16 @@ export class CustomersRepository extends BaseRepository {
   }
 
   // getCustomersDetails — typeahead, max 10 active customers.
-  async searchByTerm(orgUID: number, term: string, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
+  async searchByTerm(orgUID: number, term: string): Promise<Row[]> {
     const query = this.read("Customers.CustomerTbl as Customers")
       .select(
         "Customers.CustomerUID as CustomerUID",
-        this.langColumn(useLang, "CL.Name", "Customers.Name", "Name"),
-        this.langColumn(useLang, "CL.Area", "Customers.Area", "Area")
+        "Customers.Name as Name",
+        "Customers.Area as Area"
       )
       .where({ "Customers.OrgUID": orgUID, "Customers.IsDeleted": 0, "Customers.IsActive": 1 })
       .limit(10);
     this.whereAnyLike(query, TYPEAHEAD_SEARCH_COLUMNS, term);
-    if (useLang) {
-      query.leftJoin("Customers.CustomersTbl_Lang as CL", (on) => {
-        on.on("CL.CustomerUID", "Customers.CustomerUID").andOnVal("CL.LangCode", "=", langCode);
-      });
-    }
     return query;
   }
 
@@ -621,32 +590,6 @@ export class CustomersRepository extends BaseRepository {
       CreatedBy: userUID,
       UpdatedBy: userUID,
     });
-  }
-
-  // saveLangRow — translated customer text (one row per customer and language).
-  async saveLangRow(
-    customerUID: number,
-    langCode: string,
-    text: { Name: string; ContactPerson: string | null; Notes: string | null; Area: string | null; CompanyName: string | null },
-    userUID: number
-  ): Promise<void> {
-    await this.writer()("Customers.CustomersTbl_Lang")
-      .insert({ CustomerUID: customerUID, LangCode: langCode, ...text, CreatedBy: userUID, UpdatedBy: userUID })
-      .onConflict(["CustomerUID", "LangCode"])
-      .merge(["Name", "ContactPerson", "Notes", "Area", "CompanyName", "UpdatedBy"]);
-  }
-
-  // saveAddrLangRow — translated address text (one row per address and language).
-  async saveAddressLangRow(
-    custAddressUID: number,
-    langCode: string,
-    text: { Line1: string | null; Line2: string | null; CityText: string | null; StateText: string | null },
-    userUID: number
-  ): Promise<void> {
-    await this.writer()("Customers.CustAddressTbl_Lang")
-      .insert({ CustAddressUID: custAddressUID, LangCode: langCode, ...text, CreatedBy: userUID, UpdatedBy: userUID })
-      .onConflict(["CustAddressUID", "LangCode"])
-      .merge(["Line1", "Line2", "CityText", "StateText", "UpdatedBy"]);
   }
 
   // saveCustomerGroupMembership — one membership per customer (unique OrgUID + CustomerUID).

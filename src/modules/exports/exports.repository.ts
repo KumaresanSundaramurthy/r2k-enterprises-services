@@ -20,13 +20,12 @@ export class ExportsRepository extends BaseRepository {
   }
 
   // getProductsForExport — every live product of the org by name (active and inactive), stock summed over variants
-  products(orgUID: number, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
+  products(orgUID: number): Promise<Row[]> {
     const k = this.read;
     const query = k("Products.ProductTbl as Products")
       .select(
-        this.langColumn(useLang, "PL.ItemName", "Products.ItemName", "ItemName"),
-        this.langColumn(useLang, "CL.Name", "Category.Name", "CategoryName"),
+        "Products.ItemName as ItemName",
+        "Category.Name as CategoryName",
         "Products.HSNSACCode",
         "Products.PartNumber",
         "Products.SellingPrice",
@@ -48,25 +47,19 @@ export class ExportsRepository extends BaseRepository {
       .leftJoin("Users.UserTbl as User", "User.UserUID", "Products.UpdatedBy")
       .where({ "Products.IsDeleted": 0, "Products.OrgUID": orgUID })
       .orderBy("Products.ItemName", "asc");
-    if (useLang) {
-      query
-        .leftJoin("Products.ProductTbl_Lang as PL", (on) => on.on("PL.ProductUID", "Products.ProductUID").andOnVal("PL.LangCode", "=", langCode))
-        .leftJoin("Products.CategoryTbl_Lang as CL", (on) => on.on("CL.CategoryUID", "Category.CategoryUID").andOnVal("CL.LangCode", "=", langCode));
-    }
     return query;
   }
 
   // getCustomerGroupsForExport — groups by name with member count, then the members' receivable / payable totals
-  async customerGroups(orgUID: number, filter: GroupExportFilter, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
+  async customerGroups(orgUID: number, filter: GroupExportFilter): Promise<Row[]> {
     const k = this.read;
     const query = k("Customers.CustomerGroupTbl as CG")
       .select(
         "CG.GroupUID",
         "CG.GroupCode",
-        this.langColumn(useLang, "CGL.GroupName", "CG.GroupName", "GroupName"),
+        "CG.GroupName as GroupName",
         "CG.GroupType",
-        this.langColumn(useLang, "CGL.ContactPerson", "CG.ContactPerson", "ContactPerson"),
+        "CG.ContactPerson as ContactPerson",
         "CG.Mobile",
         "CG.Email",
         k.raw("BIT_COUNT(??) AS ??", ["CG.IsActive", "IsActive"]),
@@ -76,7 +69,6 @@ export class ExportsRepository extends BaseRepository {
       .where({ "CG.OrgUID": orgUID, "CG.IsDeleted": 0 })
       .groupBy("CG.GroupUID")
       .orderBy("GroupName", "asc");
-    if (useLang) query.leftJoin("Customers.CustomerGroupTbl_Lang as CGL", (on) => on.on("CGL.GroupUID", "CG.GroupUID").andOnVal("CGL.LangCode", "=", langCode));
     const search = String(filter.SearchAllData ?? "").trim();
     if (search) this.whereAnyLike(query, ["CG.GroupName", "CG.GroupCode", "CG.GroupType", "CG.Mobile"], search);
     if (filter.IsActive !== undefined && filter.IsActive !== "") query.where("CG.IsActive", Number(filter.IsActive) ? 1 : 0);

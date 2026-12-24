@@ -87,7 +87,7 @@ export class ProductWriteService {
     const org = await this.orgSettings.get(ctx.orgUID);
     this.validate(form, org);
     const tax = await this.products.findTaxDetail(postInt(form, "TaxPercentage"));
-    const { row, typed, unitPrice } = await this.buildRow(form, ctx, org, tax, true);
+    const { row, unitPrice } = await this.buildRow(form, ctx, org, tax, true);
     const variants = this.variantsOf(form);
     const isVariant = row.IsBrandApplicable === 1 || row.IsSizeApplicable === 1;
 
@@ -111,7 +111,6 @@ export class ProductWriteService {
       return uid;
     });
 
-    this.scheduleTamil(productUID, typed, ctx.userUID);
     await this.cache.refreshProduct(ctx.orgUID, productUID);
     await this.attachments.apply(ctx, "Product", productUID, postString(form, "ProdAttachDeleteUIDs"), files);
     await this.audit.log(ctx, {
@@ -172,7 +171,7 @@ export class ProductWriteService {
     }
     const current = await this.products.findTypeAndOpeningQty(ctx.orgUID, productUID);
     if (!current) throw new CiValidationError("Product not found");
-    const { row, typed } = await this.buildRow(form, ctx, org, tax, false);
+    const { row } = await this.buildRow(form, ctx, org, tax, false);
     const isVariant = row.IsBrandApplicable === 1 || row.IsSizeApplicable === 1;
     const variants = this.variantsOf(form);
 
@@ -203,7 +202,6 @@ export class ProductWriteService {
       await this.saveRentalConfig(trx, ctx, productUID, form);
     });
 
-    this.scheduleTamil(productUID, typed, ctx.userUID);
     await this.cache.refreshProduct(ctx.orgUID, productUID);
     await this.attachments.apply(ctx, "Product", productUID, postString(form, "ProdAttachDeleteUIDs"), files);
     await this.audit.log(ctx, {
@@ -229,7 +227,7 @@ export class ProductWriteService {
       transactions: "This item has been used in transactions. You cannot delete it.",
       comboTransactions: "This item has been used in a combo that has transactions. You cannot delete it.",
     });
-    const before = await this.products.findDetail(ctx.orgUID, productUID, "en");
+    const before = await this.products.findDetail(ctx.orgUID, productUID);
     await this.products.updateProduct(ctx.orgUID, [productUID], { IsDeleted: 1, UpdatedBy: ctx.userUID });
     await this.cache.removeProducts(ctx.orgUID, [productUID]);
     await this.audit.log(ctx, {
@@ -345,7 +343,7 @@ export class ProductWriteService {
       PrimaryUnitUID: postInt(form, "ComboPrimaryUnit") || null,
       UpdatedBy: ctx.userUID,
     };
-    const before = isEdit ? await this.products.findDetail(ctx.orgUID, comboUID, "en", true) : null;
+    const before = isEdit ? await this.products.findDetail(ctx.orgUID, comboUID, true) : null;
 
     const uid = await this.db.transaction(async (trx) => {
       const id = isEdit
@@ -367,7 +365,6 @@ export class ProductWriteService {
     });
 
     await this.cache.refreshProduct(ctx.orgUID, uid);
-    this.scheduleTamil(uid, names.typed, ctx.userUID);
     await this.audit.log(ctx, {
       action: isEdit ? "UPDATE_COMBO_ITEM" : "CREATE_COMBO_ITEM",
       entityType: "ComboItem",
@@ -416,7 +413,7 @@ export class ProductWriteService {
       PurchasePrice: num(form, "PurchasePrice"),
       PurchasePriceProductTaxUID: postInt(form, "PurchaseTaxOption"),
       PartNumber: postString(form, "PartNumber"),
-      SKU: null,
+      SKU: postString(form, "SKU") || null,
       Description: names.description,
       OpeningQuantity: isPhysical ? num(form, "OpeningQuantity") : 0,
       OpeningPurchasePrice: isPhysical ? num(form, "OpeningPurchasePrice") : 0,
@@ -440,7 +437,7 @@ export class ProductWriteService {
       row.ProdToken = randomUUID();
       row.CreatedBy = ctx.userUID;
     }
-    return { row, typed: names.typed, unitPrice };
+    return { row, unitPrice };
   }
 
   // VariantData JSON → variant rows
@@ -486,11 +483,6 @@ export class ProductWriteService {
     if (await this.products.usedInComboWithTransactions(productUID)) throw new CiValidationError(messages.comboTransactions);
   }
 
-  private scheduleTamil(productUID: number, typed: Parameters<ProductTextService["scheduleTamil"]>[1], userUID: number) {
-    this.text.scheduleTamil(`product ${productUID}`, typed, (name, description) =>
-      this.products.saveLangRow(productUID, "ta", { ItemName: name, Description: description }, userUID)
-    );
-  }
 
   // CI3 answers a product form error with every message in Message and a fixed Errors text
   private validate(form: ProductFormDto, org: OrgSettings) {

@@ -46,7 +46,7 @@ export class ProductCacheService {
       }
       const [variants, bom] = await Promise.all([
         this.products.findVariantLabels(orgUID, productUID),
-        toInt(row.IsComposite) ? this.products.findBOM(productUID, "en") : Promise.resolve([] as Row[]),
+        toInt(row.IsComposite) ? this.products.findBOM(productUID) : Promise.resolve([] as Row[]),
       ]);
       const items = bom.map((component) => ({ uid: toInt(component.ChildProductUID), qty: Number(component.Quantity) }));
       await this.cacheHelper.writeOrgHashEntry("products", token, productUID, this.productEntry(row, variants, items), [productKey(productUID)]);
@@ -85,7 +85,7 @@ export class ProductCacheService {
 
   // upsertCategory / syncCategoriesCache — the whole map is rebuilt from the active categories
   async syncCategories(orgUID: number, changedUID = 0): Promise<number> {
-    const rows = await this.masters.findCategories(orgUID, "en");
+    const rows = await this.masters.findCategories(orgUID);
     const entries = new Map<number, Entry>(
       rows.map((row) => [toInt(row.CategoryUID), { CategoryUID: toInt(row.CategoryUID), Name: row.Name ?? "", Description: row.Description ?? "" }])
     );

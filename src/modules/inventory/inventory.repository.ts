@@ -108,21 +108,15 @@ export class InventoryRepository extends BaseRepository {
       .orderBy([{ column: "b.BrandName" }, { column: "s.Name" }]);
   }
 
-  // searchProducts — stock products (not BOM parents) by name, 50 at most, in the UI language
-  async searchProducts(orgUID: number, term: string, langCode: string): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
+  // searchProducts — stock products (not BOM parents) by name, 50 at most
+  async searchProducts(orgUID: number, term: string): Promise<Row[]> {
     const query = this.read("Products.ProductTbl as p")
-      .select("p.ProductUID", this.langColumn(useLang, "PL.ItemName", "p.ItemName", "ItemName"), this.langColumn(useLang, "CL.Name", "cat.Name", "CategoryName"))
+      .select("p.ProductUID", "p.ItemName as ItemName", "cat.Name as CategoryName")
       .leftJoin("Products.CategoryTbl as cat", (on) => on.on("cat.CategoryUID", "p.CategoryUID").andOnVal("cat.IsDeleted", "=", 0))
       .where({ "p.OrgUID": orgUID, "p.IsDeleted": 0, "p.IsActive": 1, "p.ProductType": "Product" })
       .whereRaw(NOT_A_BOM_PARENT)
       .orderBy("p.ItemName", "asc")
       .limit(50);
-    if (useLang) {
-      query
-        .leftJoin("Products.ProductTbl_Lang as PL", (on) => on.on("PL.ProductUID", "p.ProductUID").andOnVal("PL.LangCode", "=", langCode))
-        .leftJoin("Products.CategoryTbl_Lang as CL", (on) => on.on("CL.CategoryUID", "cat.CategoryUID").andOnVal("CL.LangCode", "=", langCode));
-    }
     if (term) query.where("p.ItemName", "like", BaseRepository.likePattern(term));
     return query;
   }

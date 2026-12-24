@@ -27,20 +27,20 @@ export class SalesOrdersService {
    * create / edit form data. New: optionally from a quotation (fromQuotation → QuotationData, QuotationItems,
    * QuotationAttachments). Edit: the order, its lines, the customer's address, files and charges.
    */
-  async getFormData(orgUID: number, langCode: string, transUID: number, fromQuotationUID: number) {
+  async getFormData(orgUID: number, transUID: number, fromQuotationUID: number) {
     if (transUID > 0) {
       const [order, basics, items, files, charges] = await Promise.all([
-        this.engine.document(SALES_ORDER, orgUID, transUID, langCode),
-        this.engine.formBasics(SALES_ORDER, orgUID, langCode, "single"),
+        this.engine.document(SALES_ORDER, orgUID, transUID),
+        this.engine.formBasics(SALES_ORDER, orgUID, "single"),
         this.engine.items(orgUID, transUID),
         this.engine.attachmentsOf(orgUID, transUID),
         this.engine.chargesOf(orgUID, transUID),
       ]);
-      const address = await this.engine.customerAddress(Number(order.PartyUID), langCode);
+      const address = await this.engine.customerAddress(Number(order.PartyUID));
       return { ...basics, SOData: order, SOItems: items, CustAddr: address, SOAttachments: files, TransactionCharges: charges, IsEditMode: true };
     }
     const [basics, quotation] = await Promise.all([
-      this.engine.formBasics(SALES_ORDER, orgUID, langCode),
+      this.engine.formBasics(SALES_ORDER, orgUID),
       fromQuotationUID > 0 ? this.engine.document(QUOTATION, orgUID, fromQuotationUID).catch(() => null) : Promise.resolve(null),
     ]);
     let quotationItems: Record<string, unknown>[] = [];

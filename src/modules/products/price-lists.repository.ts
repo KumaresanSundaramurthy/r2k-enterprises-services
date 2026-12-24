@@ -32,7 +32,7 @@ export class PriceListsRepository extends BaseRepository {
   }
 
   // getPriceListPaginated
-  async listPaginated(orgUID: number, pageNo: number, limit: number, filter: PriceListFilterDto, langCode: string) {
+  async listPaginated(orgUID: number, pageNo: number, limit: number, filter: PriceListFilterDto) {
     const base = (query: Knex.QueryBuilder) => {
       query.where({ "PL.OrgUID": orgUID, "PL.IsDeleted": 0 });
       const search = (filter.SearchAllData ?? "").trim();
@@ -45,12 +45,11 @@ export class PriceListsRepository extends BaseRepository {
     };
     const countRow = await base(this.read("Products.PriceListTbl as PL").count({ cnt: "PL.PriceListUID" })).first();
 
-    const useLang = BaseRepository.useLang(langCode);
     const query = base(
       this.read("Products.PriceListTbl as PL")
         .select(
           "PL.PriceListUID as PriceListUID",
-          this.langColumn(useLang, "PLL.Name", "PL.Name", "Name"),
+          "PL.Name as Name",
           "PL.AssignedToType as AssignedToType",
           "PL.Scope as Scope",
           "PL.GlobalBasedOn as GlobalBasedOn",
@@ -65,30 +64,24 @@ export class PriceListsRepository extends BaseRepository {
         .limit(limit)
         .offset(BaseRepository.offset(pageNo, limit))
     );
-    if (useLang) {
-      query.leftJoin("Products.PriceListTbl_Lang as PLL", (on) => {
-        on.on("PLL.PriceListUID", "PL.PriceListUID").andOnVal("PLL.LangCode", "=", langCode);
-      });
-    }
     if (filter.NameSorting) query.orderBy("PL.Name", Number(filter.NameSorting) === 1 ? "asc" : "desc");
     if (filter.StatusSorting) query.orderBy("PL.Status", Number(filter.StatusSorting) === 1 ? "asc" : "desc");
     if (!filter.NameSorting && !filter.StatusSorting) query.orderBy("PL.PriceListUID", "desc");
     return { rows: (await query) as Row[], totalCount: toInt(countRow?.cnt) };
   }
 
-  // getByUID — the header (translated name / description when asked for)
-  async findHeader(orgUID: number, priceListUID: number, langCode = "en"): Promise<Row | null> {
-    const useLang = BaseRepository.useLang(langCode);
-    const query = this.read("Products.PriceListTbl as PL")
+  // getByUID — the header
+  async findHeader(orgUID: number, priceListUID: number): Promise<Row | null> {
+    const row = await this.read("Products.PriceListTbl as PL")
       .select(
         "PL.PriceListUID as PriceListUID",
         "PL.OrgUID as OrgUID",
-        this.langColumn(useLang, "PLL.Name", "PL.Name", "Name"),
+        "PL.Name as Name",
         "PL.Status as Status",
         "PL.Priority as Priority",
         "PL.ValidFrom as ValidFrom",
         "PL.ValidTo as ValidTo",
-        this.langColumn(useLang, "PLL.Description", "PL.Description", "Description"),
+        "PL.Description as Description",
         "PL.AssignedToType as AssignedToType",
         "PL.Scope as Scope",
         "PL.GlobalBasedOn as GlobalBasedOn",
@@ -98,33 +91,27 @@ export class PriceListsRepository extends BaseRepository {
         "PL.CreatedAt as CreatedAt",
         "PL.UpdatedAt as UpdatedAt"
       )
-      .where({ "PL.OrgUID": orgUID, "PL.PriceListUID": priceListUID, "PL.IsDeleted": 0 });
-    if (useLang) {
-      query.leftJoin("Products.PriceListTbl_Lang as PLL", (on) => {
-        on.on("PLL.PriceListUID", "PL.PriceListUID").andOnVal("PLL.LangCode", "=", langCode);
-      });
-    }
-    const row = await query.first();
+      .where({ "PL.OrgUID": orgUID, "PL.PriceListUID": priceListUID, "PL.IsDeleted": 0 })
+      .first();
     return row ?? null;
   }
 
   // getForEdit — header with assignments, discounts and rules (rules with product / brand / size names)
-  async findForEdit(orgUID: number, priceListUID: number, langCode = "en") {
-    const header = await this.findHeader(orgUID, priceListUID, langCode);
+  async findForEdit(orgUID: number, priceListUID: number) {
+    const header = await this.findHeader(orgUID, priceListUID);
     if (!header) return null;
-    const useLang = BaseRepository.useLang(langCode);
     const children = { PriceListUID: priceListUID, OrgUID: orgUID, IsDeleted: 0 };
     const rulesQuery = this.read("Products.PriceListRuleTbl as R")
       .select(
         "R.ProductUID as ProductUID",
         "R.VariantUID as VariantUID",
-        this.langColumn(useLang, "PTL.ItemName", "P.ItemName", "ProductName"),
+        "P.ItemName as ProductName",
         "R.MinQty as MinQty",
         "R.MaxQty as MaxQty",
         "R.CustomerTypeUID as CustomerTypeUID",
         "R.Price as Price",
-        useLang ? this.read.raw("COALESCE(??, ??, '') AS ??", ["BL.BrandName", "b.BrandName", "BrandName"]) : this.read.raw("COALESCE(??, '') AS ??", ["b.BrandName", "BrandName"]),
-        useLang ? this.read.raw("COALESCE(??, ??, '') AS ??", ["SZL.Name", "sz.Name", "SizeName"]) : this.read.raw("COALESCE(??, '') AS ??", ["sz.Name", "SizeName"])
+        this.read.raw("COALESCE(??, '') AS ??", ["b.BrandName", "BrandName"]),
+        this.read.raw("COALESCE(??, '') AS ??", ["sz.Name", "SizeName"])
       )
       .leftJoin("Products.ProductTbl as P", "P.ProductUID", "R.ProductUID")
       .leftJoin("Products.ProductVariantTbl as pv", (on) => {
@@ -142,18 +129,6 @@ export class PriceListsRepository extends BaseRepository {
         { column: "R.VariantUID", order: "asc" },
         { column: "R.MinQty", order: "asc" },
       ]);
-    if (useLang) {
-      rulesQuery
-        .leftJoin("Products.ProductTbl_Lang as PTL", (on) => {
-          on.on("PTL.ProductUID", "R.ProductUID").andOnVal("PTL.LangCode", "=", langCode);
-        })
-        .leftJoin("Products.BrandTbl_Lang as BL", (on) => {
-          on.on("BL.BrandUID", "pv.BrandUID").andOnVal("pv.BrandUID", ">", 0).andOnVal("BL.LangCode", "=", langCode);
-        })
-        .leftJoin("Products.SizeTbl_Lang as SZL", (on) => {
-          on.on("SZL.SizeUID", "pv.SizeUID").andOnVal("pv.SizeUID", ">", 0).andOnVal("SZL.LangCode", "=", langCode);
-        });
-    }
     const [assignments, discounts, rules] = await Promise.all([
       this.read("Products.PriceListAssignmentTbl").select("RefType", "RefUID").where(children),
       this.read("Products.PriceListDiscountTbl").select("CustomerTypeUID", "DiscountType", "DiscountValue").where(children),
@@ -293,14 +268,6 @@ export class PriceListsRepository extends BaseRepository {
   async countActive(orgUID: number): Promise<number> {
     const row = await this.read("Products.PriceListTbl").count({ cnt: "*" }).where({ OrgUID: orgUID, Status: 1, IsDeleted: 0 }).first();
     return Number(row?.cnt ?? 0);
-  }
-
-  // savePriceListLangRow
-  async saveLangRow(priceListUID: number, langCode: string, name: string | null, description: string | null, userUID: number): Promise<void> {
-    await this.writer()("Products.PriceListTbl_Lang")
-      .insert({ PriceListUID: priceListUID, LangCode: langCode, Name: name, Description: description, CreatedBy: userUID, UpdatedBy: userUID })
-      .onConflict(["PriceListUID", "LangCode"])
-      .merge(["Name", "Description", "UpdatedBy"]);
   }
 
   // Updates the row with this natural key (null-safe on VariantUID), or inserts it

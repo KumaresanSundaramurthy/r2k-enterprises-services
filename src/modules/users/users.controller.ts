@@ -37,7 +37,6 @@ export class UserListDto extends OrgPagedListDto {
 
 export class UsersPageDto extends OrgUserContextDto {
   @ApiPropertyOptional({ enum: ["all", "active", "resigned", "terminated", "onleave"], description: "Status the list opens with" }) @Allow() status?: string;
-  @ApiPropertyOptional({ example: "en" }) @Allow() langCode?: string;
 }
 
 export class UserQueryDto extends OrgUserContextDto {
@@ -131,7 +130,7 @@ export class UsersController {
   @Get("getPageData")
   @ApiOperation({ summary: "Page data: RolesList, DepartmentList, DesignationList, NextEmpCode, StaffStats, CanSeeSalary, BranchesList, InitStatus" })
   async getPageData(@Query() dto: UsersPageDto) {
-    return ciSuccess(await this.users.getPageData(dto.orgId, dto.userId, dto.status, dto.langCode || "en"));
+    return ciSuccess(await this.users.getPageData(dto.orgId, dto.userId, dto.status));
   }
 
   @Get("getPageDetails/:pageNo")

@@ -73,17 +73,17 @@ export class InvoicesService {
    * customer's address, a draft's reserved credit note, files, charges, serials. New: pre-filled from a sales order,
    * quotation, pro forma or delivery challan.
    */
-  async getFormData(orgUID: number, langCode: string, transUID: number, token: string, from: { salesOrder: number; quotation: number; proForma: number; challan: number }) {
+  async getFormData(orgUID: number, transUID: number, token: string, from: { salesOrder: number; quotation: number; proForma: number; challan: number }) {
     const uid = transUID > 0 ? transUID : await this.engine.uidByToken(INVOICE, orgUID, token);
     if (token && uid <= 0) throw new CiValidationError("Invoice not found.");
-    const [basics, paymentTypes, banks] = await Promise.all([this.engine.formBasics(INVOICE, orgUID, langCode, "list"), this.paymentLookups.paymentTypes(), this.paymentLookups.bankAccounts(orgUID)]);
+    const [basics, paymentTypes, banks] = await Promise.all([this.engine.formBasics(INVOICE, orgUID, "list"), this.paymentLookups.paymentTypes(), this.paymentLookups.bankAccounts(orgUID)]);
     const lookups = { PaymentTypes: paymentTypes, BankAccounts: banks };
     if (uid > 0) {
-      const [invoice, items] = await Promise.all([this.engine.document(INVOICE, orgUID, uid, langCode), this.engine.items(orgUID, uid)]);
+      const [invoice, items] = await Promise.all([this.engine.document(INVOICE, orgUID, uid), this.engine.items(orgUID, uid)]);
       const [returned, hasReturns, address, files, charges, serials] = await Promise.all([
         this.reads.returnedQuantities(orgUID, items.map((item) => Number(item.TransProdUID))),
         this.sales.hasSalesReturns(orgUID, uid),
-        this.engine.customerAddress(Number(invoice.PartyUID), langCode),
+        this.engine.customerAddress(Number(invoice.PartyUID)),
         this.engine.attachmentsOf(orgUID, uid),
         this.engine.chargesOf(orgUID, uid),
         this.serials.grouped(orgUID, uid, "Invoice"),

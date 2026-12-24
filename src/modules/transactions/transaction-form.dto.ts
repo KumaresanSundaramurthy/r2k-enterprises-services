@@ -63,6 +63,7 @@ export class TransFormBaseDto extends OrgUserBranchContextDto {
   @ApiPropertyOptional() @Allow() referenceDetails?: string;
   @ApiPropertyOptional() @Allow() transNotes?: string;
   @ApiPropertyOptional() @Allow() transTermsCond?: string;
+  @ApiPropertyOptional({ type: Number }) @Allow() costCenterUID?: string | number;
   @ApiPropertyOptional({ type: Number }) @Allow() SignatureUID?: string | number;
   @ApiPropertyOptional({ type: Number }) @Allow() PriceListUID?: string | number;
   @ApiPropertyOptional() @Allow() PriceListData?: string;

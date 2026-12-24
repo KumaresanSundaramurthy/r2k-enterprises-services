@@ -3,7 +3,7 @@ import { FileFieldsInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiConsumes, ApiExcludeEndpoint, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 import { Request } from "express";
 import { CiJwtGuard } from "../../common/guards/ci-jwt.guard";
-import { OrgContextDto, OrgLangContextDto } from "../../core/dto/org-context.dto";
+import { OrgContextDto } from "../../core/dto/org-context.dto";
 import { writeContext } from "../../core/request/write-context";
 import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess } from "../../core/response/ci-response";
@@ -60,15 +60,15 @@ export class VendorsController {
   @Get("getVendorsPageDetails/:pageNo")
   @ApiParam({ name: "pageNo", description: "1-based page number (0 or invalid = 1)" })
   @ApiOperation({ summary: "Vendor list page (Data, TotalCount, PageNo, RowLimit)" })
-  // Argument order sets the Swagger parameter order: orgId, pageNo, RowLimit, Filter, langCode
+  // Argument order sets the Swagger parameter order: orgId, pageNo, RowLimit, Filter
   async getVendorsPageDetails(@Query() org: OrgContextDto, @Param("pageNo") pageNo: string, @Query() dto: VendorListDto) {
     return ciSuccess(await this.vendorsService.getPage(org.orgId, Number(pageNo) || 1, dto));
   }
 
   @Get("getVendorForModal/:uid")
   @ApiOperation({ summary: "One vendor with bank details, addresses and attachments (edit form)" })
-  async getVendorForModal(@Param("uid") uid: string, @Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.vendorsService.getDetail(dto.orgId, Number(uid), dto.langCode));
+  async getVendorForModal(@Param("uid") uid: string, @Query() dto: OrgContextDto) {
+    return ciSuccess(await this.vendorsService.getDetail(dto.orgId, Number(uid)));
   }
 
   @Get("getNextVendorNumber")
@@ -147,14 +147,14 @@ export class VendorsController {
   @Get("getVendorProfileTab/:uid/:tab")
   @ApiParam({ name: "tab", enum: ["overview", "transactions", "statement", "notes"] })
   @ApiOperation({ summary: "Vendor profile tab as data (Tab, Data) — CI3 returned it as HTML" })
-  async getVendorProfileTab(@Param("uid") uid: string, @Param("tab") tab: string, @Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.vendorProfile.getTab(dto.orgId, Number(uid), tab, dto.langCode));
+  async getVendorProfileTab(@Param("uid") uid: string, @Param("tab") tab: string, @Query() dto: OrgContextDto) {
+    return ciSuccess(await this.vendorProfile.getTab(dto.orgId, Number(uid), tab));
   }
 
   @Get("getVendorStatementTab")
   @ApiOperation({ summary: "Vendor statement for a date range (purchases, payments, returns) with org header" })
   async getVendorStatementTab(@Query() dto: VendorStatementDto) {
-    return ciSuccess(await this.vendorProfile.getStatement(dto.orgId, postInt(dto, "VendorUID"), dto.FromDate, dto.ToDate, dto.langCode));
+    return ciSuccess(await this.vendorProfile.getStatement(dto.orgId, postInt(dto, "VendorUID"), dto.FromDate, dto.ToDate));
   }
 
   @Post("saveVendorNote")

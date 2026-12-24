@@ -159,11 +159,6 @@ export class CiDevToolsController {
       await run("Products.BarcodeConfigTbl",
         `DELETE FROM Products.BarcodeConfigTbl WHERE OrgUID = ?`);
 
-      await run("Products.StorageTbl_Lang",
-        `DELETE sl FROM Products.StorageTbl_Lang sl
-         INNER JOIN Products.StorageTbl s ON s.StorageUID = sl.StorageUID
-         WHERE s.OrgUID = ?`);
-
       await run("Products.StorageTbl",
         `DELETE FROM Products.StorageTbl WHERE OrgUID = ?`);
 

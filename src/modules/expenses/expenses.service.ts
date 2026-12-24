@@ -313,6 +313,7 @@ export class ExpensesService extends EntryRecordService {
       AmountType: amountType,
       CategoryUID: postInt(form, "CategoryUID") || null,
       Notes: postString(form, "Notes") || null,
+      CostCenterUID: postInt(form, "CostCenterUID") || null,
       DocStatus: isPaid ? "Paid" : "Pending",
       IsPaid: isPaid,
       IsActive: 1,

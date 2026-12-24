@@ -47,7 +47,7 @@ export class PurchaseOrdersController {
     description: "PrefixData, NextNumberMap, AdditionalCharges, TaxList; edit (TransUID): POData, POItems, VendorAddr, TransactionCharges, POAttachments.",
   })
   async getFormData(@Query() dto: TransFormQueryDto) {
-    return ciSuccess(await this.orders.getFormData(dto.orgId, dto.langCode, postInt(dto, "TransUID")));
+    return ciSuccess(await this.orders.getFormData(dto.orgId, postInt(dto, "TransUID")));
   }
 
   @Post("addPurchaseOrder")

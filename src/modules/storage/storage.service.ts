@@ -1,6 +1,5 @@
 import { Injectable } from "@nestjs/common";
 import { uniqueUploadName } from "../../common/utils/upload-names";
-import { BackgroundTaskService } from "../../core/background/background-task.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { WriteContext } from "../../core/request/write-context";
 import { CiValidationError } from "../../core/response/ci-response";
@@ -8,7 +7,6 @@ import { postInt, postIntList, postValue } from "../../core/utils/form-values";
 import { CiFormValidator, validationErrorsText } from "../../core/validation/ci-form-validator";
 import { AuditLogService } from "../../libraries/audit-log/audit-log.service";
 import { FileUploadService } from "../../libraries/file-upload/file-upload.service";
-import { TranslationService, TypedText } from "../../libraries/translation/translation.service";
 import { StorageFilter, StorageRepository } from "./storage.repository";
 
 type Form = Record<string, unknown>;
@@ -28,47 +26,38 @@ const DUPLICATE_MESSAGES: Record<string, string> = {
   storagetbl_unique_1: "A storage with this Short Name already exists.",
 };
 
-interface StorageTexts {
-  name: string | null;
-  shortName: string | null;
-  description: string | null;
-  typed: { name: TypedText; shortName: TypedText; description: TypedText };
-}
-
 /** Storage page of CI3 (Storage controller): the org's storage locations (racks, shelves, ...) products are kept in. */
 @Injectable()
 export class StorageService {
   constructor(
     private readonly repo: StorageRepository,
     private readonly orgSettings: OrgSettingsService,
-    private readonly translation: TranslationService,
-    private readonly background: BackgroundTaskService,
     private readonly fileUpload: FileUploadService,
     private readonly audit: AuditLogService
   ) {}
 
   // index — whether storage is enabled (CI3 sent the user to the dashboard when not), the storage types and page 1
-  async getPageData(orgUID: number, langCode: string) {
+  async getPageData(orgUID: number) {
     const settings = await this.orgSettings.get(orgUID);
-    const [types, page] = await Promise.all([this.repo.types(), this.getPage(orgUID, 1, settings.RowLimit, {}, langCode)]);
+    const [types, page] = await Promise.all([this.repo.types(), this.getPage(orgUID, 1, settings.RowLimit, {})]);
     return { EnableStorage: settings.EnableStorage === 1, StorageTypeInfo: types, ...page };
   }
 
   // getStorageList — one page; the CI3 JS builds the rows and pagination from Data / TotalCount
-  async getPage(orgUID: number, pageNo: number, rowLimit: number | undefined, filter: StorageFilter, langCode: string) {
+  async getPage(orgUID: number, pageNo: number, rowLimit: number | undefined, filter: StorageFilter) {
     const limit = await this.orgSettings.resolveRowLimit(orgUID, rowLimit);
     const page = Math.max(1, pageNo);
-    const [rows, total] = await Promise.all([this.repo.list(orgUID, filter, langCode, limit, (page - 1) * limit), this.repo.count(orgUID, filter)]);
+    const [rows, total] = await Promise.all([this.repo.list(orgUID, filter, limit, (page - 1) * limit), this.repo.count(orgUID, filter)]);
     return { Data: rows, TotalCount: total, PageNo: page, RowLimit: limit };
   }
 
   // getAllStorage — every storage of the org (CI3 rendered the product page's storage filter; it listed every org's)
-  async getAll(orgUID: number, langCode: string) {
+  async getAll(orgUID: number) {
     await this.orgSettings.get(orgUID);
-    return { Message: "Retrieved Successfully", Storage: await this.repo.list(orgUID, {}, langCode) };
+    return { Message: "Retrieved Successfully", Storage: await this.repo.list(orgUID, {}) };
   }
 
-  // addStorageData / updateStorageData — Tamil input stored in English, the Tamil row written in the background
+  // addStorageData / updateStorageData
   async save(ctx: WriteContext, form: Form, image: Express.Multer.File | undefined, isUpdate: boolean) {
     // Name and type are required even when not posted (CI3 only checked fields that were posted)
     const errors = storageValidator.validate({ Name: "", ShortName: "", StorageTypeUID: "", ...form });
@@ -78,12 +67,14 @@ export class StorageService {
     // CI3 updated by StorageUID alone, so any org's storage could be changed (and moved into the caller's org)
     if (isUpdate && (await this.repo.existing(ctx.orgUID, [storageUID])).length === 0) throw new CiValidationError("Storage not found.");
 
-    const texts = await this.texts(form);
+    const name = String(postValue(form, "Name") ?? "").trim();
+    const shortName = String(postValue(form, "ShortName") ?? "").trim();
+    const description = String(postValue(form, "Description") ?? "").trim() || null;
     const row: Form = {
-      Name: texts.name,
-      ShortName: texts.shortName,
+      Name: name,
+      ShortName: shortName,
       StorageTypeUID: postInt(form, "StorageTypeUID"),
-      Description: texts.description,
+      Description: description,
       UpdatedBy: ctx.userUID,
     };
     if (isUpdate && postValue(form, "ImageRemoved")) row.Image = null;
@@ -99,15 +90,6 @@ export class StorageService {
       throw err;
     }
 
-    this.background.run(`Tamil text for storage ${uid}`, async () => {
-      const [name, shortName, description] = await Promise.all([
-        this.translation.typedToTamil(texts.typed.name),
-        this.translation.typedToTamil(texts.typed.shortName),
-        this.translation.typedToTamil(texts.typed.description),
-      ]);
-      await this.repo.saveLangRow(uid, "ta", name, shortName, description, ctx.userUID);
-    });
-
     // fileUploadService — products/storage/images/<name>_<uniqid>.<ext>, stored as "/<path>"
     if (image) {
       const upload = await this.fileUpload.upload(`products/storage/images/${uniqueUploadName(image.originalname)}`, image.buffer, image.mimetype);
@@ -118,8 +100,8 @@ export class StorageService {
       action: isUpdate ? "UPDATE_STORAGE" : "CREATE_STORAGE",
       entityType: "Storage",
       entityUID: uid,
-      entityRef: String(texts.name ?? ""),
-      summary: `${isUpdate ? "Updated" : "Created"} storage ${texts.name ?? ""}`,
+      entityRef: name,
+      summary: `${isUpdate ? "Updated" : "Created"} storage ${name}`,
       module: "Storage",
       category: "MASTER",
       newValues: row,
@@ -150,25 +132,9 @@ export class StorageService {
     return { Message: "Deleted Successfully", ...(await this.listAfterChange(ctx.orgUID, form)) };
   }
 
-  // Name / ShortName / Description: Tamil input translated to English for StorageTbl, what was typed kept for the Tamil row
-  private async texts(form: Form): Promise<StorageTexts> {
-    const field = (key: string) => String(postValue(form, key) ?? "").trim();
-    const [name, shortName, description] = await Promise.all([
-      this.translation.normalize(field("Name")),
-      this.translation.normalize(field("ShortName")),
-      this.translation.normalize(field("Description")),
-    ]);
-    return {
-      name: name.english,
-      shortName: shortName.english,
-      description: description.english,
-      typed: { name: name.typed, shortName: shortName.typed, description: description.typed },
-    };
-  }
-
   // renderStorageList after a change — the posted page (RowLimit / PageNo / Filter) refreshed
   private async listAfterChange(orgUID: number, form: Form) {
-    const page = await this.getPage(orgUID, postInt(form, "PageNo") || 1, postInt(form, "RowLimit") || undefined, StorageService.filterOf(form.Filter), String(form.langCode || "en"));
+    const page = await this.getPage(orgUID, postInt(form, "PageNo") || 1, postInt(form, "RowLimit") || undefined, StorageService.filterOf(form.Filter));
     return { Data: page.Data, TotalCount: page.TotalCount, PageNo: page.PageNo, RowLimit: page.RowLimit };
   }
 

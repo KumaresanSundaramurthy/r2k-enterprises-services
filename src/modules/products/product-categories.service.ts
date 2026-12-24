@@ -11,7 +11,7 @@ import { CategoryListDto } from "./dto/product-list.dto";
 import { CategoryBulkDeleteDto, CategoryFormDto, CategoryIdDto } from "./dto/product-write.dto";
 import { ProductAttachmentService, UploadedFile } from "./product-attachment.service";
 import { ProductCacheService } from "./product-cache.service";
-import { CATEGORY_LANG, ProductMastersRepository } from "./product-masters.repository";
+import { ProductMastersRepository } from "./product-masters.repository";
 import { ProductTextService } from "./product-text.service";
 import { ProductsRepository } from "./products.repository";
 
@@ -33,28 +33,28 @@ export class ProductCategoriesService {
   async getPage(orgUID: number, pageNo: number, dto: CategoryListDto) {
     const rowLimit = await this.orgSettings.resolveRowLimit(orgUID, dto.RowLimit);
     const page = Math.max(1, pageNo);
-    const result = await this.masters.listCategories(orgUID, page, rowLimit, dto.Filter ?? {}, dto.langCode);
+    const result = await this.masters.listCategories(orgUID, page, rowLimit, dto.Filter ?? {});
     return { Data: result.rows, TotalCount: result.totalCount, PageNo: page, RowLimit: rowLimit, UIDs: result.rows.map((row) => row.CategoryUID) };
   }
 
   // getCategoryOptions — { uid, name } options
-  async getOptions(orgUID: number, langCode: string) {
-    const rows = await this.masters.findCategories(orgUID, langCode);
+  async getOptions(orgUID: number) {
+    const rows = await this.masters.findCategories(orgUID);
     return { Options: rows.map((row) => ({ uid: toInt(row.CategoryUID), name: row.Name })) };
   }
 
   // retrieveCategoryDetails
-  async getDetail(orgUID: number, categoryUID: number, langCode: string) {
+  async getDetail(orgUID: number, categoryUID: number) {
     if (categoryUID <= 0) throw new CiValidationError("Invalid Category ID");
-    const [category] = await this.masters.findCategories(orgUID, langCode, categoryUID);
+    const [category] = await this.masters.findCategories(orgUID, categoryUID);
     if (!category) throw new CiValidationError("Category not found");
     return { Message: "Retrieved Successfully", Data: category };
   }
 
   // getProductsByCategory
-  async getProducts(orgUID: number, categoryUID: number, langCode: string) {
+  async getProducts(orgUID: number, categoryUID: number) {
     if (categoryUID <= 0) throw new CiValidationError("Invalid Category.");
-    const products = await this.products.findByCategory(orgUID, categoryUID, langCode);
+    const products = await this.products.findByCategory(orgUID, categoryUID);
     return { Products: products, Count: products.length };
   }
 
@@ -68,7 +68,7 @@ export class ProductCategoriesService {
         { Errors: "Please correct the highlighted errors." }
       );
     }
-    const before = isUpdate ? (await this.masters.findCategories(ctx.orgUID, "en", categoryUID))[0] ?? null : null;
+    const before = isUpdate ? (await this.masters.findCategories(ctx.orgUID, categoryUID))[0] ?? null : null;
     const names = await this.text.normalize(postString(form, "CategoryName"), postString(form, "CategoryDescription"));
     const row: Record<string, unknown> = { Name: names.name, OrgUID: ctx.orgUID, Description: names.description, UpdatedBy: ctx.userUID };
 
@@ -76,9 +76,6 @@ export class ProductCategoriesService {
       ? (await this.masters.updateCategories(ctx.orgUID, [categoryUID], row), categoryUID)
       : await this.db.transaction((trx) => this.masters.insertCategory(trx, { ...row, CategToken: randomUUID(), CreatedBy: ctx.userUID }));
 
-    this.text.scheduleTamil(`category ${uid}`, names.typed, (name, description) =>
-      this.masters.saveLangRow(CATEGORY_LANG, uid, "ta", name, description, ctx.userUID)
-    );
     await this.attachments.apply(ctx, "Category", uid, postString(form, "CatgAttachDeleteUIDs"), files);
     await this.cache.refreshCategories(ctx.orgUID, uid);
     await this.audit.log(ctx, {
@@ -102,7 +99,7 @@ export class ProductCategoriesService {
     if (await this.products.hasProductsInCategories(ctx.orgUID, [categoryUID])) {
       throw new CiValidationError("This category is linked to one or more products and cannot be deleted.");
     }
-    const [before] = await this.masters.findCategories(ctx.orgUID, "en", categoryUID);
+    const [before] = await this.masters.findCategories(ctx.orgUID, categoryUID);
     await this.masters.updateCategories(ctx.orgUID, [categoryUID], { IsDeleted: 1, UpdatedBy: ctx.userUID });
     await this.cache.removeCategories(ctx.orgUID, [categoryUID]);
     await this.audit.log(ctx, {

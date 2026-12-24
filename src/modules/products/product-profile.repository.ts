@@ -16,12 +16,11 @@ export class ProductProfileRepository extends BaseRepository {
   }
 
   // getProductProfile — product details, sales / purchase totals and the first image
-  async profile(orgUID: number, productUID: number, langCode: string): Promise<Row | null> {
-    const useLang = BaseRepository.useLang(langCode);
+  async profile(orgUID: number, productUID: number): Promise<Row | null> {
     const query = this.read("Products.ProductTbl as P")
       .select(
         "P.ProductUID as ProductUID",
-        this.langColumn(useLang, "PTL.ItemName", "P.ItemName", "ItemName"),
+        "P.ItemName as ItemName",
         "P.IsActive as IsActive",
         "P.PartNumber as PartNumber",
         "P.SKU as SKU",
@@ -39,7 +38,7 @@ export class ProductProfileRepository extends BaseRepository {
         "P.HSNSACCode as HSNSACCode",
         "P.CreatedOn as CreatedOn",
         "P.UpdatedOn as UpdatedOn",
-        this.langColumn(useLang, "CTL.Name", "Cat.Name", "CategoryName"),
+        "Cat.Name as CategoryName",
         "SelTax.Name as SellingTaxType",
         "PurTax.Name as PurchaseTaxType",
         "Unit.ShortName as UnitShortName",
@@ -53,15 +52,6 @@ export class ProductProfileRepository extends BaseRepository {
       .leftJoin("Global.ProductTaxTbl as PurTax", "PurTax.ProductTaxUID", "P.PurchasePriceProductTaxUID")
       .leftJoin("Global.PrimaryUnitTbl as Unit", "Unit.PrimaryUnitUID", "P.PrimaryUnitUID")
       .where({ "P.ProductUID": productUID, "P.OrgUID": orgUID, "P.IsDeleted": 0 });
-    if (useLang) {
-      query
-        .leftJoin("Products.ProductTbl_Lang as PTL", (on) => {
-          on.on("PTL.ProductUID", "P.ProductUID").andOnVal("PTL.LangCode", "=", langCode);
-        })
-        .leftJoin("Products.CategoryTbl_Lang as CTL", (on) => {
-          on.on("CTL.CategoryUID", "P.CategoryUID").andOnVal("CTL.LangCode", "=", langCode);
-        });
-    }
     const row: Row | undefined = await query.first();
     if (!row) return null;
 

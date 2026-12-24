@@ -58,7 +58,7 @@ export class InvoicesController {
   })
   async getFormData(@Query() dto: InvoiceFormQueryDto) {
     return ciSuccess(
-      await this.invoices.getFormData(dto.orgId, dto.langCode, postInt(dto, "TransUID"), String(dto.Token ?? "").trim(), {
+      await this.invoices.getFormData(dto.orgId, postInt(dto, "TransUID"), String(dto.Token ?? "").trim(), {
         salesOrder: postInt(dto, "fromSalesOrder"),
         quotation: postInt(dto, "fromQuotation"),
         proForma: postInt(dto, "fromProForma"),

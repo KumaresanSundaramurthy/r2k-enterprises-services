@@ -7,7 +7,7 @@ import { AuditLogService } from "../../libraries/audit-log/audit-log.service";
 import { SizeListDto } from "./dto/product-list.dto";
 import { QuickSizeDto, SizeBulkDeleteDto, SizeFormDto, SizeIdDto } from "./dto/product-write.dto";
 import { ProductCacheService } from "./product-cache.service";
-import { ProductMastersRepository, SIZE_LANG } from "./product-masters.repository";
+import { ProductMastersRepository } from "./product-masters.repository";
 import { ProductTextService } from "./product-text.service";
 
 const MEASURES = ["Length", "Width", "Height", "Depth", "Diameter", "Thickness", "Weight"];
@@ -38,7 +38,7 @@ export class ProductSizesService {
   async getPage(orgUID: number, pageNo: number, dto: SizeListDto) {
     const rowLimit = await this.orgSettings.resolveRowLimit(orgUID, dto.RowLimit);
     const page = Math.max(1, pageNo);
-    const result = await this.masters.listSizes(orgUID, page, rowLimit, dto.Filter ?? {}, dto.langCode);
+    const result = await this.masters.listSizes(orgUID, page, rowLimit, dto.Filter ?? {});
     return { Data: result.rows, TotalCount: result.totalCount, PageNo: page, RowLimit: rowLimit };
   }
 
@@ -87,7 +87,6 @@ export class ProductSizesService {
       newValues: row,
     });
     await this.cache.refreshSize(ctx.orgUID, uid);
-    this.text.scheduleTamil(`size ${uid}`, names.typed, (tamilName, description) => this.masters.saveLangRow(SIZE_LANG, uid, "ta", tamilName, description, ctx.userUID));
     return isUpdate ? { Message: "Size updated successfully." } : { Message: "Size created successfully.", InsertId: uid };
   }
 

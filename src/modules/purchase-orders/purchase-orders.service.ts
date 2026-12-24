@@ -24,19 +24,19 @@ export class PurchaseOrdersService {
   }
 
   // create / edit form data; edit adds the order, its lines, the vendor's address, files and charges
-  async getFormData(orgUID: number, langCode: string, transUID: number) {
+  async getFormData(orgUID: number, transUID: number) {
     if (transUID <= 0) {
-      const basics = await this.engine.formBasics(PURCHASE_ORDER, orgUID, langCode, "none");
+      const basics = await this.engine.formBasics(PURCHASE_ORDER, orgUID, "none");
       return { ...basics, TransactionCharges: [], IsEditMode: false };
     }
     const [basics, order, items, charges, files] = await Promise.all([
-      this.engine.formBasics(PURCHASE_ORDER, orgUID, langCode, "none"),
-      this.engine.document(PURCHASE_ORDER, orgUID, transUID, langCode),
+      this.engine.formBasics(PURCHASE_ORDER, orgUID, "none"),
+      this.engine.document(PURCHASE_ORDER, orgUID, transUID),
       this.engine.items(orgUID, transUID),
       this.engine.chargesOf(orgUID, transUID),
       this.engine.attachmentsOf(orgUID, transUID),
     ]);
-    const address = await this.engine.vendorAddress(Number(order.PartyUID), langCode);
+    const address = await this.engine.vendorAddress(Number(order.PartyUID));
     return { ...basics, POData: order, POItems: items, VendorAddr: address, TransactionCharges: charges, POAttachments: files, IsEditMode: true };
   }
 

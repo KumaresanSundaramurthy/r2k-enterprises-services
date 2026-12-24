@@ -53,19 +53,19 @@ export class ProductCategoriesController {
   @Get("getCategoryOptions")
   @ApiOperation({ summary: "Active categories as options (Options: [{ uid, name }])" })
   async getCategoryOptions(@Query() dto: OrgLangContextDto) {
-    return ciSuccess(await this.categories.getOptions(dto.orgId, dto.langCode));
+    return ciSuccess(await this.categories.getOptions(dto.orgId));
   }
 
   @Get("getProductsByCategory")
   @ApiOperation({ summary: "Active products of a category (Products, Count)" })
   async getProductsByCategory(@Query() dto: CategoryQueryDto) {
-    return ciSuccess(await this.categories.getProducts(dto.orgId, postInt(dto, "CategoryUID"), dto.langCode));
+    return ciSuccess(await this.categories.getProducts(dto.orgId, postInt(dto, "CategoryUID")));
   }
 
   @Get("retrieveCategoryDetails")
   @ApiOperation({ summary: "One category (edit form)" })
   async retrieveCategoryDetails(@Query() dto: CategoryQueryDto) {
-    return ciSuccess(await this.categories.getDetail(dto.orgId, postInt(dto, "CategoryUID"), dto.langCode));
+    return ciSuccess(await this.categories.getDetail(dto.orgId, postInt(dto, "CategoryUID")));
   }
 
   @Post("addCategoryDetails")
@@ -262,7 +262,7 @@ export class PriceListsController {
   @Get("getPriceListForEdit")
   @ApiOperation({ summary: "Price list with assignments, discounts and rules (edit form)" })
   async getPriceListForEdit(@Query() dto: PriceListQueryDto) {
-    return ciSuccess(await this.priceLists.getForEdit(dto.orgId, postInt(dto, "uid"), dto.langCode));
+    return ciSuccess(await this.priceLists.getForEdit(dto.orgId, postInt(dto, "uid")));
   }
 
   @Post("savePriceList")

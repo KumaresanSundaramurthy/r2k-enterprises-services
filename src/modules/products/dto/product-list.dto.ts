@@ -69,10 +69,6 @@ class PagedListDto {
   @Max(500)
   RowLimit?: number;
 
-  @ApiPropertyOptional({ example: "en", description: "UI language code; 'en' (default) returns the base text" })
-  @IsOptional()
-  @Matches(/^[a-z]{2,3}(-[A-Za-z]{2,4})?$/, { message: "langCode must be a language code such as 'en' or 'ta'" })
-  langCode: string = "en";
 }
 
 export class ProductListDto extends PagedListDto {

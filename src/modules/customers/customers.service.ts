@@ -23,7 +23,7 @@ export class CustomersService {
   async getPage(orgUID: number, pageNo: number, dto: CustomerListDto) {
     const rowLimit = await this.orgSettings.resolveRowLimit(orgUID, dto.RowLimit);
     const page = Math.max(1, pageNo);
-    const result = await this.customers.listPaginated(orgUID, page, rowLimit, dto.Filter ?? {}, dto.langCode);
+    const result = await this.customers.listPaginated(orgUID, page, rowLimit, dto.Filter ?? {});
     // Image as a full CDN URL (CI3's list view prefixed it the same way)
     const rows = result.rows.map((row) => (row.Image ? { ...row, Image: resolveCdnUrl(row.Image as string) } : row));
     return { Data: rows, TotalCount: result.totalCount, PageNo: page, RowLimit: rowLimit };
@@ -33,7 +33,7 @@ export class CustomersService {
   async searchForDropdown(dto: SearchCustomersDto) {
     const term = (dto.term ?? "").trim();
     const [matches, inOtherGroups] = await Promise.all([
-      this.customers.searchByTerm(dto.orgId, term, dto.langCode),
+      this.customers.searchByTerm(dto.orgId, term),
       this.customers.findCustomerUIDsInOtherGroups(dto.orgId, dto.groupUID),
     ]);
     const excluded = new Set(inOtherGroups);
@@ -49,27 +49,21 @@ export class CustomersService {
   // getCustomerSearchList — customer picker with closing balance and shipping address.
   async searchWithBalance(dto: CustomerSearchListDto) {
     const search = (dto.Search ?? "").trim();
-    const result = await this.customers.listPaginated(
-      dto.orgId,
-      dto.PageNo,
-      dto.RowLimit,
-      search ? { SearchAllData: search } : {},
-      dto.langCode
-    );
+    const result = await this.customers.listPaginated(dto.orgId, dto.PageNo, dto.RowLimit, search ? { SearchAllData: search } : {});
     const Customers = result.rows.map((row) => this.toPickerCustomer(row));
     return { Customers, TotalCount: result.totalCount, PageNo: dto.PageNo, RowLimit: dto.RowLimit };
   }
 
   // getCustomerForModal — customer with bank details, billing/shipping address and attachments.
-  async getDetail(orgUID: number, customerUID: number, langCode: string) {
+  async getDetail(orgUID: number, customerUID: number) {
     if (!Number.isInteger(customerUID) || customerUID <= 0) {
       throw new CiValidationError("Invalid customer ID.");
     }
     const [customer, attachments, bankDetails, addresses] = await Promise.all([
-      this.customers.findDetail(orgUID, customerUID, langCode),
+      this.customers.findDetail(orgUID, customerUID),
       this.customers.findAttachments(orgUID, customerUID),
       this.customers.findBankDetails(customerUID),
-      this.customers.findAddresses(customerUID, langCode),
+      this.customers.findAddresses(customerUID),
     ]);
     if (!customer) {
       throw new CiValidationError("Customer not found.");

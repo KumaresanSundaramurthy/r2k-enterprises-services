@@ -47,7 +47,7 @@ export class ProformaInvoicesController {
     description: "PrefixData, NextNumberMap, DispatchAddresses, fltStorageData, AdditionalCharges, TaxList; edit (TransUID): PFData, PFItems, CustAddr, TransactionCharges, PFAttachments.",
   })
   async getFormData(@Query() dto: TransFormQueryDto) {
-    return ciSuccess(await this.proformas.getFormData(dto.orgId, dto.langCode, postInt(dto, "TransUID")));
+    return ciSuccess(await this.proformas.getFormData(dto.orgId, postInt(dto, "TransUID")));
   }
 
   @Post("addProFormaInvoice")

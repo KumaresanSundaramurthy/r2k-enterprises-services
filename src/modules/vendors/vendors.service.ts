@@ -23,7 +23,7 @@ export class VendorsService {
   async getPage(orgUID: number, pageNo: number, dto: VendorListDto) {
     const rowLimit = await this.orgSettings.resolveRowLimit(orgUID, dto.RowLimit);
     const page = Math.max(1, pageNo);
-    const result = await this.vendors.listPaginated(orgUID, page, rowLimit, dto.Filter ?? {}, dto.langCode);
+    const result = await this.vendors.listPaginated(orgUID, page, rowLimit, dto.Filter ?? {});
     return { Data: result.rows.map(withImageUrl), TotalCount: result.totalCount, PageNo: page, RowLimit: rowLimit };
   }
 
@@ -33,11 +33,8 @@ export class VendorsService {
    */
   async searchWithBalance(dto: VendorSearchListDto) {
     const search = (dto.Search ?? "").trim().toLowerCase();
-    const result = await this.vendors.listPaginated(dto.orgId, dto.PageNo, dto.RowLimit, search ? { SearchAllData: search } : {}, dto.langCode);
-    const addresses = await this.vendors.findBillingAddresses(
-      result.rows.map((row) => toInt(row.VendorUID)),
-      dto.langCode
-    );
+    const result = await this.vendors.listPaginated(dto.orgId, dto.PageNo, dto.RowLimit, search ? { SearchAllData: search } : {});
+    const addresses = await this.vendors.findBillingAddresses(result.rows.map((row) => toInt(row.VendorUID)));
     const billingOf = new Map<number, Row>();
     for (const address of addresses) if (!billingOf.has(toInt(address.VendorUID))) billingOf.set(toInt(address.VendorUID), address);
 
@@ -66,13 +63,13 @@ export class VendorsService {
   }
 
   // getVendorForModal — vendor with bank details, billing/shipping address and attachments.
-  async getDetail(orgUID: number, vendorUID: number, langCode: string) {
+  async getDetail(orgUID: number, vendorUID: number) {
     if (!Number.isInteger(vendorUID) || vendorUID <= 0) throw new CiValidationError("Invalid vendor ID.");
     const [vendor, attachments, bankDetails, addresses] = await Promise.all([
-      this.vendors.findDetail(orgUID, vendorUID, langCode),
+      this.vendors.findDetail(orgUID, vendorUID),
       this.vendors.findAttachments(orgUID, vendorUID),
       this.vendors.findBankDetails(vendorUID),
-      this.vendors.findAddresses(vendorUID, langCode),
+      this.vendors.findAddresses(vendorUID),
     ]);
     if (!vendor) throw new CiValidationError("Vendor not found.");
     return {

@@ -36,7 +36,7 @@ export class CustomerExportService {
     const [settings, org, list] = await Promise.all([
       this.orgSettings.get(dto.orgId),
       this.orgSettings.getHeader(dto.orgId),
-      this.customers.listPaginated(dto.orgId, 0, 0, dto.Filter ?? {}, dto.langCode),
+      this.customers.listPaginated(dto.orgId, 0, 0, dto.Filter ?? {}),
     ]);
     const dateFormat = settings.ListDateTimeFormat ?? DEFAULT_DATE_FORMAT;
 

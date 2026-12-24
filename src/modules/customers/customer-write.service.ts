@@ -25,7 +25,6 @@ import { CustomerAttachmentService, UploadedFile } from "./customer-attachment.s
 import { CustomerCacheService } from "./customer-cache.service";
 import { addressFromForm, buildCustomerRow, CUSTOMER_TABLES } from "./customer-form.mapper";
 import { customerFormValidator } from "./customer-form.validator";
-import { CustomerTranslationService } from "./customer-translation.service";
 import { CustomerFormDto } from "./dto/customer-form.dto";
 import { CustomerBulkImportDto, CustomerImportRowDto } from "./dto/customer-import.dto";
 import { CustomersRepository } from "./customers.repository";
@@ -65,7 +64,6 @@ export class CustomerWriteService {
     private readonly ledger: AccountLedgerService,
     private readonly audit: AuditLogService,
     private readonly cache: CustomerCacheService,
-    private readonly translations: CustomerTranslationService,
     private readonly customerBalance: CustomerBalanceService,
     private readonly attachments: CustomerAttachmentService
   ) {}
@@ -79,11 +77,8 @@ export class CustomerWriteService {
     const org = await this.orgSettings.get(ctx.orgUID);
 
     const row = buildCustomerRow(form, ctx, true);
-    const typedText = await this.translations.normalizeCustomerRow(row);
     const billing = addressFromForm(form, "Bill");
     const shipping = addressFromForm(form, "Ship");
-    const typedBilling = await this.translations.normalizeAddress(billing);
-    const typedShipping = await this.translations.normalizeAddress(shipping);
 
     const openingAmount = Number(postValue(form, "DebitCreditAmount", 0)) || 0;
     const openingType = postString(form, "DebitCreditCheck", "Debit") as string;
@@ -113,8 +108,6 @@ export class CustomerWriteService {
       }
       return uid;
     });
-
-    this.translations.scheduleTamilRows(customerUID, typedText, { Billing: typedBilling, Shipping: typedShipping }, ctx.userUID);
 
     const claimed = await this.creditSettings.claimNextCustomerNumber(org);
     if (claimed) await this.customers.updateCustomer(customerUID, { CustomerNumber: claimed.claimed });
@@ -159,12 +152,8 @@ export class CustomerWriteService {
 
     const row = buildCustomerRow(form, ctx, false);
     if (postValue(form, "ImageRemoved")) row.Image = null;
-    const typedText = await this.translations.normalizeCustomerRow(row);
     const billing = addressFromForm(form, "Bill");
     const shipping = addressFromForm(form, "Ship");
-    // Translated before the transaction opens, so no rows stay locked during the translation API calls
-    const typedBilling = await this.translations.normalizeAddress(billing);
-    const typedShipping = await this.translations.normalizeAddress(shipping);
 
     const newAmount = Number(postValue(form, "DebitCreditAmount", 0)) || 0;
     const newType = postString(form, "DebitCreditCheck", "Debit") as string;
@@ -214,7 +203,6 @@ export class CustomerWriteService {
       }
     });
 
-    this.translations.scheduleTamilRows(customerUID, typedText, { Billing: typedBilling, Shipping: typedShipping }, ctx.userUID);
     // After commit, so the recalculation reads the new opening balance
     if (balanceChanged) await this.customerBalance.recalcAndSync(ctx.orgUID, customerUID, ctx.userUID);
     await this.attachments.apply(ctx, customerUID, postString(form, "CustAttachDeleteUIDs") ?? "", files);
@@ -377,7 +365,6 @@ export class CustomerWriteService {
     if (!(await this.customers.findDebitCreditRaw(ctx.orgUID, customerUID))) throw new CiValidationError("Customer not found.");
 
     const address = { line1: text("Line1"), line2: text("Line2"), cityText: text("CityText"), stateText: text("StateText") };
-    const typed = await this.translations.normalizeAddress(address);
     await this.customers.saveBillingAddress(
       await this.customers.findBillingAddressUID(ctx.orgUID, customerUID),
       {
@@ -397,7 +384,6 @@ export class CustomerWriteService {
       ctx.userUID
     );
 
-    this.translations.scheduleAddressRows(customerUID, { Billing: typed }, ctx.userUID);
     const org = await this.orgSettings.get(ctx.orgUID);
     await this.cache.refresh(ctx.orgUID, org.OrgToken, customerUID);
     return { Message: "Address updated successfully." };
@@ -493,7 +479,7 @@ export class CustomerWriteService {
     if (String(form.returnList ?? "") !== "1") return {};
     try {
       const [page, stats] = await Promise.all([
-        this.customersRead.getPage(orgUID, 1, { langCode: "en" }),
+        this.customersRead.getPage(orgUID, 1, {}),
         this.customersRead.getStats(orgUID),
       ]);
       return { List: page.Data, TotalCount: page.TotalCount, Stats: stats.Data };

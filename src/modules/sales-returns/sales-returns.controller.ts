@@ -83,7 +83,7 @@ export class SalesReturnsController {
     description: "PrefixData, NextNumberMap, DispatchAddresses, fltStorageData, AdditionalCharges, TaxList; new: PaymentTypes, BankAccounts; edit (TransUID): SRData, SRItems, TransactionCharges, SRSerialsByProd, SRAttachments.",
   })
   async getFormData(@Query() dto: TransFormQueryDto) {
-    return ciSuccess(await this.returns.getFormData(dto.orgId, dto.langCode, postInt(dto, "TransUID")));
+    return ciSuccess(await this.returns.getFormData(dto.orgId, postInt(dto, "TransUID")));
   }
 
   @Post("addSalesReturn")

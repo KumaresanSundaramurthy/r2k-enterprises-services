@@ -7,7 +7,6 @@ import { DatabaseService } from "../../core/database/database.service";
 type Row = Record<string, unknown>;
 
 const STORAGE = "Products.StorageTbl";
-const STORAGE_LANG = "Products.StorageTbl_Lang";
 
 // List filter the CI3 storage page posts (Filter[...])
 export interface StorageFilter {
@@ -22,16 +21,15 @@ export class StorageRepository extends BaseRepository {
     super(db);
   }
 
-  // getStorageDetails — the org's live storages by StorageUID, in the UI language, with the image's CDN Url
-  async list(orgUID: number, filter: StorageFilter, langCode: string, limit = 0, offset = 0, storageUIDs: number[] = []): Promise<Row[]> {
-    const useLang = BaseRepository.useLang(langCode);
+  // getStorageDetails — the org's live storages by StorageUID, with the image's CDN Url
+  async list(orgUID: number, filter: StorageFilter, limit = 0, offset = 0, storageUIDs: number[] = []): Promise<Row[]> {
     const query = this.filtered(orgUID, filter)
       .select(
         "Storage.StorageUID",
         "Storage.OrgUID",
-        this.langColumn(useLang, "SL.Name", "Storage.Name", "Name"),
-        this.langColumn(useLang, "SL.ShortName", "Storage.ShortName", "ShortName"),
-        this.langColumn(useLang, "SL.Description", "Storage.Description", "Description"),
+        "Storage.Name as Name",
+        "Storage.ShortName as ShortName",
+        "Storage.Description as Description",
         "Storage.StorageTypeUID",
         "StorageType.Name as StorageTypeName",
         "Storage.Image",
@@ -40,7 +38,6 @@ export class StorageRepository extends BaseRepository {
       )
       .leftJoin("Global.StorageTypeTbl as StorageType", "StorageType.StorageTypeUID", "Storage.StorageTypeUID")
       .orderBy("Storage.StorageUID", "asc");
-    if (useLang) query.leftJoin(`${STORAGE_LANG} as SL`, (on) => on.on("SL.StorageUID", "Storage.StorageUID").andOnVal("SL.LangCode", "=", langCode));
     if (storageUIDs.length > 0) query.whereIn("Storage.StorageUID", storageUIDs);
     if (limit > 0) query.limit(limit).offset(offset);
     const rows: Row[] = await query;
@@ -81,15 +78,6 @@ export class StorageRepository extends BaseRepository {
   // Only the org's live storages are changed
   update(orgUID: number, storageUIDs: number[], data: Row): Promise<number> {
     return this.db.write(STORAGE).where({ OrgUID: orgUID, IsDeleted: 0 }).whereIn("StorageUID", storageUIDs).update(data);
-  }
-
-  // saveStorageLangRow — insert or replace the translated texts of one language
-  async saveLangRow(storageUID: number, langCode: string, name: string | null, shortName: string | null, description: string | null, userUID: number): Promise<void> {
-    await this.db
-      .write(STORAGE_LANG)
-      .insert({ StorageUID: storageUID, LangCode: langCode, Name: name, ShortName: shortName, Description: description, CreatedBy: userUID, UpdatedBy: userUID })
-      .onConflict()
-      .merge(["Name", "ShortName", "Description", "UpdatedBy"]);
   }
 
   // buildStorageFilter / buildStorageDirectQuery — search text and storage types
