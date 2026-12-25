@@ -1,5 +1,4 @@
 import { BadRequestException, ConflictException, Injectable, Logger } from "@nestjs/common";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { toInt } from "../../common/utils/php-compat";
 import { erpKnexWrite } from "../../config/erp-knex";
@@ -25,7 +24,6 @@ export class OnboardingService {
 
   constructor(
     private readonly organisationRepository: OrganisationRepository,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService
   ) {}
 

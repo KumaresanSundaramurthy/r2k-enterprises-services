@@ -1,6 +1,5 @@
 import { Injectable, Logger } from "@nestjs/common";
 import { MailService } from "../../common/mail/mail.service";
-import { RedisService } from "../../common/redis/redis.service";
 import { nowDateTime, parseDateTime, phpDate, toInt, todayDate } from "../../common/utils/php-compat";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
 import { SubscriptionRepository, PublicPlanRow, PlanModuleRow, AllPlanModuleRow } from "../repositories/subscription.repository";
@@ -33,7 +32,6 @@ export class SubscriptionCheckService {
   constructor(
     private readonly subscriptionRepository: SubscriptionRepository,
     private readonly securityRepository: SecurityRepository,
-    private readonly redis: RedisService,
     private readonly mail: MailService
   ) {}
 

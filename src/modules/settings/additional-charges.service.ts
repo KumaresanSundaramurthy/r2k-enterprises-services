@@ -1,5 +1,4 @@
 import { Injectable } from "@nestjs/common";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { BaseRepository } from "../../core/base/base.repository";
 import { DatabaseService } from "../../core/database/database.service";
@@ -94,7 +93,6 @@ export class AdditionalChargesService {
     private readonly lookups: SettingsLookupsRepository,
     private readonly orgSettings: OrgSettingsService,
     private readonly db: DatabaseService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService
   ) {}
 
@@ -225,7 +223,7 @@ export class AdditionalChargesService {
   }
 
   private async cacheKey(orgUID: number): Promise<string> {
-    return this.redis.orgKey("additional-charges", (await this.orgSettings.get(orgUID)).OrgToken);
+    return this.upstash.orgKey("additional-charges", (await this.orgSettings.get(orgUID)).OrgToken);
   }
 
   // TransSettings->MaxAdditionalCharges

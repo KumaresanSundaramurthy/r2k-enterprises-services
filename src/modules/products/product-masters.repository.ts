@@ -30,10 +30,10 @@ export class ProductMastersRepository extends BaseRepository {
     const query = this.read("Products.CategoryTbl as Category")
       .select(
         "Category.CategoryUID as CategoryUID",
-        "Category.Name as Name",
-        "Category.Description as Description",
-        "Category.UpdatedOn as UpdatedOn",
-        this.read.raw("CONCAT(??, ' ', ??) AS ??", ["User.FirstName", "User.LastName", "UpdatedBy"]),
+        this.read.raw("ANY_VALUE(??) AS ??", ["Category.Name", "Name"]),
+        this.read.raw("ANY_VALUE(??) AS ??", ["Category.Description", "Description"]),
+        this.read.raw("ANY_VALUE(??) AS ??", ["Category.UpdatedOn", "UpdatedOn"]),
+        this.read.raw("ANY_VALUE(CONCAT(??, ' ', ??)) AS ??", ["User.FirstName", "User.LastName", "UpdatedBy"]),
         this.read.raw("COUNT(CASE WHEN ?? = 0 AND ?? = 1 THEN 1 END) AS ??", ["Products.IsDeleted", "Products.IsActive", "ProductCount"])
       )
       .leftJoin("Users.UserTbl as User", "User.UserUID", "Category.UpdatedBy")

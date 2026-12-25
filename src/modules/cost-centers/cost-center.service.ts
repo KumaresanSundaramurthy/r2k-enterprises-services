@@ -1,6 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import { CacheHelperService } from "../../libraries/cache-helper/cache-helper.service";
-import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { WriteContext } from "../../core/request/write-context";
 import { CiValidationError } from "../../core/response/ci-response";
@@ -16,7 +16,7 @@ export class CostCenterService {
     private readonly repo: CostCenterRepository,
     private readonly orgSettings: OrgSettingsService,
     private readonly cacheHelper: CacheHelperService,
-    private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
   ) {}
 
   async getPage(orgUID: number, pageNo: number, rowLimit: number | undefined, search: string) {
@@ -40,12 +40,14 @@ export class CostCenterService {
     if (!name) throw new CiValidationError("Cost center name is required.");
     if (name.length > 100) throw new CiValidationError("Name must be 100 characters or fewer.");
 
-    const now = new Date().toISOString().slice(0, 19).replace("T", " ");
+    const desc      = text(form, "Description") || null;
+    const now       = new Date().toISOString().slice(0, 19).replace("T", " ");
     if (uid === 0) {
-      await this.repo.insert({ OrgUID: ctx.orgUID, Name: name, Description: text(form, "Description"), IsActive: 1, IsDeleted: 0, CreatedBy: ctx.userUID, UpdatedBy: ctx.userUID, CreatedOn: now, UpdatedOn: now });
+      const isFirst = !(await this.repo.hasAny(ctx.orgUID));
+      await this.repo.insert({ OrgUID: ctx.orgUID, Name: name, Description: desc, IsActive: 1, IsDefault: isFirst ? 1 : 0, IsDeleted: 0, CreatedBy: ctx.userUID, UpdatedBy: ctx.userUID, CreatedOn: now, UpdatedOn: now });
     } else {
       if (!(await this.repo.find(ctx.orgUID, uid))) throw new CiValidationError("Cost center not found.");
-      await this.repo.update(ctx.orgUID, uid, { Name: name, Description: text(form, "Description"), UpdatedBy: ctx.userUID, UpdatedOn: now });
+      await this.repo.update(ctx.orgUID, uid, { Name: name, Description: desc, UpdatedBy: ctx.userUID, UpdatedOn: now });
     }
     void this._bustCache(ctx.orgUID);
     return { Message: uid ? "Updated." : "Created.", ...(await this._refreshed(ctx.orgUID, form)) };
@@ -62,6 +64,15 @@ export class CostCenterService {
     return { Message: active ? "Activated." : "Deactivated.", ...(await this._refreshed(ctx.orgUID, form)) };
   }
 
+  async setDefault(ctx: WriteContext, form: Form) {
+    const uid = postInt(form, "CostCenterUID");
+    if (!uid) throw new CiValidationError("Invalid.");
+    if (!(await this.repo.find(ctx.orgUID, uid))) throw new CiValidationError("Cost center not found.");
+    await this.repo.setDefault(ctx.orgUID, uid, ctx.userUID);
+    void this._bustCache(ctx.orgUID);
+    return { Message: "Default updated.", ...(await this._refreshed(ctx.orgUID, form)) };
+  }
+
   async delete(ctx: WriteContext, form: Form) {
     const uid = postInt(form, "CostCenterUID");
     if (!uid) throw new CiValidationError("Invalid.");
@@ -75,7 +86,7 @@ export class CostCenterService {
   private async _bustCache(orgUID: number): Promise<void> {
     try {
       const { OrgToken } = await this.orgSettings.get(orgUID);
-      await this.cacheHelper.deleteKeys(this.redis.orgKey("cost-centers", OrgToken));
+      await this.cacheHelper.deleteKeys(this.upstash.orgKey("cost-centers", OrgToken));
     } catch { /* fire-and-forget — cache bust failure must not break the response */ }
   }
 

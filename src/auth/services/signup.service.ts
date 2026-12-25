@@ -6,7 +6,6 @@ import { erpKnexRead, erpKnexWrite } from "../../config/erp-knex";
 import { CiValidationError } from "../../core/response/ci-response";
 import { hashPassword, nowDateTime, toInt } from "../../common/utils/php-compat";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { BillingService } from "../../modules/billing/billing.service";
 import { MailService } from "../../common/mail/mail.service";
@@ -62,7 +61,6 @@ export class SignupService {
     private readonly mail: MailService,
     private readonly subscriptions: SubscriptionCheckService,
     private readonly rolesRepo: RolesRepository,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService
   ) {}
 
@@ -284,21 +282,15 @@ export class SignupService {
         UpdatedBy: 0,
       });
 
-      const by = { CreatedBy: userUID, UpdatedBy: userUID };
-      await trx("Organisation.OrganisationTbl").where({ OrgUID: orgUID }).update(by);
-      await trx("Organisation.BranchesTbl").where({ BranchUID: branchUID }).update(by);
-      await trx("UserRole.RolesTbl").where({ RoleUID: roleUID }).update(by);
-      await trx("Users.UserTbl").where({ UserUID: userUID }).update(by);
-
       for (const name of ["Admin", "Sales Manager", "Sales Executive", "Accountant"]) {
-        await insert("UserRole.RolesTbl", role(name, userUID));
+        await insert("UserRole.RolesTbl", role(name, 0));
       }
-      await trx("Users.UserBranchAccessTbl").insert({ UserUID: userUID, OrgUID: orgUID, BranchUID: branchUID, IsDefault: 1, IsActive: 1, CreatedBy: userUID });
+      await trx("Users.UserBranchAccessTbl").insert({ UserUID: userUID, OrgUID: orgUID, BranchUID: branchUID, IsDefault: 1, IsActive: 1, CreatedBy: 0 });
 
-      const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan, userUID);
+      const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan);
       await this.rolesRepo.seedRoleModuleActions(trx, roleUID, orgUID);
-      await this.seedMenusFromSector(trx, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
-      await this.seedTabsForOrg(trx, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
+      await this.seedMenusFromSector(trx, orgUID, sectorUID, seedPlanUID, roleUID);
+      await this.seedTabsForOrg(trx, orgUID, sectorUID, seedPlanUID, roleUID);
       return { orgUID, userUID, roleUID, subscription };
     });
 
@@ -655,25 +647,17 @@ export class SignupService {
       // The signup password counts toward the "last 3 passwords" rule
       await trx("Users.PasswordHistoryTbl").insert({ UserUID: userUID, Password: passwordHash });
 
-      // CreatedBy / UpdatedBy now point at the new user
-      const by = { CreatedBy: userUID, UpdatedBy: userUID };
-      await trx("Organisation.OrganisationTbl").where({ OrgUID: orgUID }).update(by);
-      await trx("Organisation.OrgAddressTbl").where({ OrgUID: orgUID }).update(by);
-      await trx("Organisation.BranchesTbl").where({ BranchUID: branchUID }).update(by);
-      await trx("UserRole.RolesTbl").where({ RoleUID: roleUID }).update(by);
-      await trx("Users.UserTbl").where({ UserUID: userUID }).update(by);
-
       // Default roles without permissions — the admin sets them up in Roles settings
       for (const name of ["Admin", "Sales Manager", "Sales Executive", "Accountant"]) {
-        await insert("UserRole.RolesTbl", role(name, userUID));
+        await insert("UserRole.RolesTbl", role(name, 0));
       }
 
-      await trx("Users.UserBranchAccessTbl").insert({ UserUID: userUID, OrgUID: orgUID, BranchUID: branchUID, IsDefault: 1, IsActive: 1, CreatedBy: userUID });
+      await trx("Users.UserBranchAccessTbl").insert({ UserUID: userUID, OrgUID: orgUID, BranchUID: branchUID, IsDefault: 1, IsActive: 1, CreatedBy: 0 });
 
-      const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan, userUID);
+      const subscription = await this.assignPlanSubscription(trx, orgUID, sectorPlanUID, plan);
       await this.rolesRepo.seedRoleModuleActions(trx, roleUID, orgUID);
-      await this.seedMenusFromSector(trx, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
-      await this.seedTabsForOrg(trx, orgUID, sectorUID, seedPlanUID, roleUID, userUID);
+      await this.seedMenusFromSector(trx, orgUID, sectorUID, seedPlanUID, roleUID);
+      await this.seedTabsForOrg(trx, orgUID, sectorUID, seedPlanUID, roleUID);
       return { orgUID, userUID, roleUID, subscription };
     });
 
@@ -711,7 +695,7 @@ export class SignupService {
   }
 
   // Signup_model::_assignPlanSubscription — no plan chosen (0) or a paid plan starts as PendingPayment
-  private async assignPlanSubscription(trx: Knex.Transaction, orgUID: number, sectorPlanUID: number, plan: PlanRow | null, userUID: number) {
+  private async assignPlanSubscription(trx: Knex.Transaction, orgUID: number, sectorPlanUID: number, plan: PlanRow | null) {
     const price = plan ? Number(plan.Price ?? 0) : 0;
     const isPaid = price > 0;
     const durationDays = plan ? Math.max(1, toInt(plan.DurationDays ?? 30) || 30) : 30;
@@ -727,7 +711,7 @@ export class SignupService {
       Status: status,
       AutoRenew: 0,
       GracePeriodDays: 7,
-      UpdatedBy: userUID,
+      UpdatedBy: 0,
     });
 
     let orderUID = 0;
@@ -746,7 +730,7 @@ export class SignupService {
         NetAmount: isPaid ? amount(plan?.TotalAmount) : 0,
         Status: isPaid ? "Pending" : "Waived",
         IsPaid: isPaid ? 0 : 1,
-        CreatedBy: userUID,
+        CreatedBy: 0,
       });
       orderUID = toInt(newOrderUID);
       await trx("Billing.OrgSubscriptionTbl").where({ OrgSubUID: orgSubUID }).update({ OrderUID: orderUID });
@@ -755,7 +739,7 @@ export class SignupService {
   }
 
   /* Seed SectorTabsTbl (plan gate) + RoleTabsTbl (role gate) for the Super Admin role. */
-  private async seedTabsForOrg(trx: Knex.Transaction | Knex, orgUID: number, sectorUID: number, planUID: number, roleUID: number, userUID: number): Promise<void> {
+  private async seedTabsForOrg(trx: Knex.Transaction | Knex, orgUID: number, sectorUID: number, planUID: number, roleUID: number): Promise<void> {
     const allowed = new Set<number>();
     if (planUID > 0) {
       const rows = await erpKnexRead("Billing.SectorPlanModulesTbl")
@@ -770,19 +754,19 @@ export class SignupService {
 
     // Layer 1 — plan gate (batch)
     await trx("Modules.SectorTabsTbl")
-      .insert(tabs.map((tab) => ({ OrgUID: orgUID, ModuleUID: toInt(tab.ModuleUID), IsActive: isAllowed(toInt(tab.ModuleUID)) ? 1 : 0, CreatedBy: userUID, UpdatedBy: userUID })))
+      .insert(tabs.map((tab) => ({ OrgUID: orgUID, ModuleUID: toInt(tab.ModuleUID), IsActive: isAllowed(toInt(tab.ModuleUID)) ? 1 : 0, CreatedBy: 0, UpdatedBy: 0 })))
       .onConflict(["OrgUID", "ModuleUID"])
       .ignore();
 
     // Layer 2 — role gate (batch, Super Admin CanView=1 always)
     await trx("UserRole.RoleTabsTbl")
-      .insert(tabs.map((tab) => ({ RoleUID: roleUID, OrgUID: orgUID, ModuleUID: toInt(tab.ModuleUID), CanView: 1, CreatedBy: userUID, UpdatedBy: userUID })))
+      .insert(tabs.map((tab) => ({ RoleUID: roleUID, OrgUID: orgUID, ModuleUID: toInt(tab.ModuleUID), CanView: 1, CreatedBy: 0, UpdatedBy: 0 })))
       .onConflict(["RoleUID", "ModuleUID"])
       .ignore();
   }
 
   // Signup_model::_seedMenusFromSector — the sector's menus copied to the org; the plan's modules decide which are active
-  private async seedMenusFromSector(trx: Knex.Transaction | Knex, orgUID: number, sectorUID: number, planUID: number, roleUID: number, userUID: number): Promise<void> {
+  private async seedMenusFromSector(trx: Knex.Transaction | Knex, orgUID: number, sectorUID: number, planUID: number, roleUID: number): Promise<void> {
     if (sectorUID <= 0) return;
 
     const allowed = new Set<number>();
@@ -828,8 +812,8 @@ export class SignupService {
         Sorting: mm.Sorting ?? 0,
         IsActive: isActive,
         IsDeleted: 0,
-        CreatedBy: userUID,
-        UpdatedBy: userUID,
+        CreatedBy: 0,
+        UpdatedBy: 0,
       });
       mainMenuMap.set(sectorMMUID, toInt(id));
       mainActive.set(sectorMMUID, isActive);
@@ -846,8 +830,8 @@ export class SignupService {
         CanView: 1,
         IsActive: mainActive.get(sectorMMUID) ?? 0,
         IsDeleted: 0,
-        CreatedBy: userUID,
-        UpdatedBy: userUID,
+        CreatedBy: 0,
+        UpdatedBy: 0,
       });
       roleMainMenuMap.set(mainMenuUID, toInt(id));
     }
@@ -881,8 +865,8 @@ export class SignupService {
         Sorting: sm.Sorting ?? 0,
         IsActive: isActive,
         IsDeleted: 0,
-        CreatedBy: userUID,
-        UpdatedBy: userUID,
+        CreatedBy: 0,
+        UpdatedBy: 0,
       });
       subMenuMap.set(sectorSubUID, toInt(id));
       subRows.push({ subMenuUID: toInt(id), roleMainMenuUID: roleMainMenuMap.get(mainMenuUID) ?? 0, isActive });
@@ -899,8 +883,8 @@ export class SignupService {
           CanView: 1,
           IsActive: sub.isActive,
           IsDeleted: 0,
-          CreatedBy: userUID,
-          UpdatedBy: userUID,
+          CreatedBy: 0,
+          UpdatedBy: 0,
         }))
       );
     }

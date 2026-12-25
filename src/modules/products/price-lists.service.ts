@@ -1,5 +1,4 @@
 import { Injectable } from "@nestjs/common";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { DatabaseService } from "../../core/database/database.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
@@ -55,7 +54,6 @@ export class PriceListsService {
     private readonly db: DatabaseService,
     private readonly priceLists: PriceListsRepository,
     private readonly orgSettings: OrgSettingsService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly text: ProductTextService,
     private readonly cache: ProductCacheService,
@@ -200,6 +198,6 @@ export class PriceListsService {
   private async syncHasPriceLists(orgUID: number): Promise<void> {
     const orgToken = (await this.orgSettings.get(orgUID)).OrgToken;
     const count = await this.priceLists.countActive(orgUID);
-    await this.upstash.set(this.redis.orgKey("has-price-lists", orgToken), count > 0, 0);
+    await this.upstash.set(this.upstash.orgKey("has-price-lists", orgToken), count > 0, 0);
   }
 }

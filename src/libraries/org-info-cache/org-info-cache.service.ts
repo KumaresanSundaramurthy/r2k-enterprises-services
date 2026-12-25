@@ -1,5 +1,4 @@
 import { Injectable } from "@nestjs/common";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { resolveCdnUrl } from "../../common/utils/php-compat";
 import { DatabaseService } from "../../core/database/database.service";
@@ -12,7 +11,6 @@ import { DatabaseService } from "../../core/database/database.service";
 export class OrgInfoCacheService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService
   ) {}
 
@@ -20,8 +18,8 @@ export class OrgInfoCacheService {
   async refresh(orgUID: number): Promise<void> {
     const info = await this.receiptInfo(orgUID);
     const orgToken = String(info?.OrgToken ?? "");
-    const key = orgToken ? this.redis.orgKey("org-info", orgToken) : `org-info-${orgUID}`;
-    await this.upstash.del(key, this.redis.orgKey("org-dispatch-addresses-shipping", orgToken));
+    const key = orgToken ? this.upstash.orgKey("org-info", orgToken) : `org-info-${orgUID}`;
+    await this.upstash.del(key, this.upstash.orgKey("org-dispatch-addresses-shipping", orgToken));
     if (info) {
       await this.upstash.set(key, { ...info, Logo: resolveCdnUrl(String(info.Logo ?? "")) }, Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
     }
@@ -31,7 +29,7 @@ export class OrgInfoCacheService {
   async get(orgUID: number): Promise<Record<string, unknown> | null> {
     const info = await this.receiptInfo(orgUID);
     if (!info) return null;
-    const key = info.OrgToken ? this.redis.orgKey("org-info", String(info.OrgToken)) : `org-info-${orgUID}`;
+    const key = info.OrgToken ? this.upstash.orgKey("org-info", String(info.OrgToken)) : `org-info-${orgUID}`;
     let cached = await this.upstash.get<Record<string, unknown>>(key);
     if (!cached) {
       cached = { ...info, Logo: resolveCdnUrl(String(info.Logo ?? "")) };

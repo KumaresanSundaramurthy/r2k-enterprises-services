@@ -9,7 +9,6 @@ import {
   UnauthorizedException,
 } from "@nestjs/common";
 import { MailService } from "../../common/mail/mail.service";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import {
   hashPassword,
@@ -64,7 +63,6 @@ export class LoginService {
   constructor(
     private readonly userRepository: ErpUserRepository,
     private readonly securityRepository: SecurityRepository,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly tokens: AuthTokenService,
     private readonly sessions: SessionService,
@@ -118,7 +116,7 @@ export class LoginService {
 
   // Step 2 (or single-step with identifier + password).
   async login(input: { loginToken?: string; identifier?: string; password: string }, meta: RequestMeta): Promise<LoginResult> {
-    const ipKey = this.redis.envKey(`login-fail-ip-${meta.ipAddress}`);
+    const ipKey = this.upstash.envKey(`login-fail-ip-${meta.ipAddress}`);
     const ipFailures = toInt(await this.upstash.get(ipKey));
     if (ipFailures >= MAX_FAILURES_PER_IP) {
       throw new HttpException(
@@ -189,13 +187,13 @@ export class LoginService {
     const claims = this.tokens.verifyShortLived(loginToken, "login_step2", "Session expired. Please start over.");
     const uid = claims.uid ?? 0;
 
-    const cooldownKey = this.redis.envKey(`login-otp-cooldown-${uid}`);
+    const cooldownKey = this.upstash.envKey(`login-otp-cooldown-${uid}`);
     if (await this.upstash.get(cooldownKey)) {
       throw new HttpException("Please wait 60 seconds before requesting another OTP.", HttpStatus.TOO_MANY_REQUESTS);
     }
 
     const otp = String(100000 + Math.floor(Math.random() * 900000));
-    const otpKey = this.redis.envKey(`login-otp-${uid}`);
+    const otpKey = this.upstash.envKey(`login-otp-${uid}`);
     await Promise.all([
       this.upstash.set(otpKey, otp, OTP_TTL_SECONDS),
       this.upstash.set(cooldownKey, "1", OTP_COOLDOWN_SECONDS),
@@ -219,7 +217,7 @@ export class LoginService {
     const claims = this.tokens.verifyShortLived(loginToken, "login_step2", "Session expired. Please start over.");
     const uid = claims.uid ?? 0;
 
-    const otpKey = this.redis.envKey(`login-otp-${uid}`);
+    const otpKey = this.upstash.envKey(`login-otp-${uid}`);
     const stored = await this.upstash.get(otpKey);
     if (!stored) {
       throw new UnauthorizedException("OTP has expired. Please request a new one.");

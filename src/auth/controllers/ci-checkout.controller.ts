@@ -10,7 +10,6 @@ import { toInt } from "../../common/utils/php-compat";
 import { RazorpaySubscriptionService } from "../services/razorpay-subscription.service";
 import { SubscriptionCheckoutService } from "../services/subscription-checkout.service";
 import { ErpSessionPayload } from "../interfaces/erp-session.interface";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { AuthTokenService } from "../services/auth-token.service";
 import { SessionService } from "../services/session.service";
@@ -48,7 +47,6 @@ export class CiCheckoutController {
   constructor(
     private readonly razorpay: RazorpaySubscriptionService,
     private readonly checkout: SubscriptionCheckoutService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly tokens: AuthTokenService,
     private readonly sessionService: SessionService

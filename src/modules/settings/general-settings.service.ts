@@ -163,6 +163,7 @@ export class GeneralSettingsService {
       AutoDraftSave: postFlag(form, "AutoDraftSave"),
       AutoUpdatePurchasePrice: oneOf(postValue(form, "AutoUpdatePurchasePrice"), ["off", "auto", "manual"], "off"),
       PurchaseCancelAction: oneOf(postValue(form, "PurchaseCancelAction"), ["ask", "debit_note", "refund"], "ask"),
+      EnableCostCenter: postFlag(form, "EnableCostCenter"),
     };
     await this.db
       .write("Settings.TransactionSettingsTbl")

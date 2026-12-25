@@ -1,6 +1,5 @@
 import { Injectable } from "@nestjs/common";
 import { resolveCdnUrl } from "../../common/utils/php-compat";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { OrganisationRepository, Row } from "./organisation.repository";
 
@@ -9,7 +8,6 @@ import { OrganisationRepository, Row } from "./organisation.repository";
 export class OrganisationService {
   constructor(
     private readonly repo: OrganisationRepository,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService
   ) {}
 
@@ -44,7 +42,7 @@ export class OrganisationService {
   // getAllOrgDispatchAddresses — shipping addresses with org name, Redis-cached under org-dispatch-addresses-shipping
   async getDispatchAddresses(orgUID: number): Promise<Row[]> {
     const orgToken = await this.repo.orgToken(orgUID);
-    const key = orgToken ? this.redis.orgKey("org-dispatch-addresses-shipping", orgToken) : `org-dispatch-addresses-shipping-${orgUID}`;
+    const key = orgToken ? this.upstash.orgKey("org-dispatch-addresses-shipping", orgToken) : `org-dispatch-addresses-shipping-${orgUID}`;
     const cached = await this.upstash.get<Row[]>(key);
     if (cached) return cached;
     const addresses = await this.repo.dispatchAddresses(orgUID);

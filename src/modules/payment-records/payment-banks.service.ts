@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { RedisService } from "../../common/redis/redis.service";
+import { UpstashService } from "../../common/redis/upstash.service";
 import { DatabaseService } from "../../core/database/database.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { WriteContext } from "../../core/request/write-context";
@@ -22,7 +22,7 @@ export class PaymentBanksService {
   constructor(
     private readonly db: DatabaseService,
     private readonly cacheHelper: CacheHelperService,
-    private readonly redis: RedisService,
+    private readonly upstash: UpstashService,
     private readonly orgSettings: OrgSettingsService,
     private readonly audit: AuditLogService
   ) {}
@@ -105,6 +105,6 @@ export class PaymentBanksService {
   }
 
   private async dropCache(orgUID: number): Promise<void> {
-    await this.cacheHelper.deleteKeys(this.redis.orgKey("org-bank-accounts", (await this.orgSettings.get(orgUID)).OrgToken));
+    await this.cacheHelper.deleteKeys(this.upstash.orgKey("org-bank-accounts", (await this.orgSettings.get(orgUID)).OrgToken));
   }
 }

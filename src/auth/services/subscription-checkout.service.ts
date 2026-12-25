@@ -2,7 +2,6 @@ import { Injectable } from "@nestjs/common";
 import { Request } from "express";
 import { erpKnexWrite } from "../../config/erp-knex";
 import { nowDateTime, toInt } from "../../common/utils/php-compat";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
 import { CiValidationError } from "../../core/response/ci-response";
@@ -37,7 +36,6 @@ export class SubscriptionCheckoutService {
     private readonly razorpay: RazorpaySubscriptionService,
     private readonly billingOps: SubscriptionBillingService,
     private readonly session: SessionService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly signupService: SignupService
   ) {}

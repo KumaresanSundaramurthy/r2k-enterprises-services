@@ -3,7 +3,6 @@ import { randomBytes } from "crypto";
 import { Knex } from "knex";
 import { appUrl } from "../../auth/utils/app-url";
 import { MailService } from "../../common/mail/mail.service";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { escapeHtml } from "../../common/utils/php-compat";
 import { DatabaseService } from "../../core/database/database.service";
@@ -53,7 +52,6 @@ export class UsersService {
     private readonly access: UserAccessService,
     private readonly orgSettings: OrgSettingsService,
     private readonly db: DatabaseService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly mail: MailService,
     private readonly sessionSync: SessionSyncService
@@ -300,7 +298,7 @@ export class UsersService {
   }
 
   private async loginUsersKey(orgUID: number): Promise<string> {
-    return this.redis.orgKey("org-users", (await this.orgSettings.get(orgUID)).OrgToken);
+    return this.upstash.orgKey("org-users", (await this.orgSettings.get(orgUID)).OrgToken);
   }
 
   // _sendPasswordSetupEmail — the link to set the first password; a failed send is logged, not returned

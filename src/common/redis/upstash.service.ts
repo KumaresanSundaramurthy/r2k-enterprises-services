@@ -5,6 +5,34 @@ import { Injectable, Logger } from "@nestjs/common";
 export class UpstashService {
   private readonly logger = new Logger(UpstashService.name);
 
+  /* "" for production, "S" for dev/staging — mirrors CI3's envFlag().
+     VERCEL_ENV is checked first (Vercel sets it automatically); CI_ENV is the fallback. */
+  private envFlag(): string {
+    const env = process.env.VERCEL_ENV || process.env.CI_ENV || "production";
+    return env === "production" ? "" : "S";
+  }
+
+  envKey(key: string): string {
+    const f = this.envFlag();
+    return f ? `${f}-${key}` : key;
+  }
+
+  orgKey(type: string, orgToken: string): string {
+    if (!orgToken) return type;
+    const f = this.envFlag();
+    return f ? `${orgToken.toLowerCase()}-${f}-${type}` : `${orgToken.toLowerCase()}-${type}`;
+  }
+
+  globalKey(type: string): string {
+    return `r2k-${type}`;
+  }
+
+  userKey(type: string, userUID: number | string, orgToken: string): string {
+    if (!orgToken) return `${type}-${userUID}`;
+    const f = this.envFlag();
+    return f ? `${orgToken.toLowerCase()}-${f}-${type}-${userUID}` : `${orgToken.toLowerCase()}-${type}-${userUID}`;
+  }
+
   // JSON values come back decoded (CI3 json_decode($raw, true)); anything else is returned as stored.
   async get<T = unknown>(key: string): Promise<T | null> {
     const raw = await this.command<string | null>(["GET", key], true);

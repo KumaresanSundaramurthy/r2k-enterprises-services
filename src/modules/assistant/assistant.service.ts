@@ -1,5 +1,4 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { phpDate, phpRound, smartDecimal } from "../../common/utils/php-compat";
 import { CiValidationError } from "../../core/response/ci-response";
@@ -21,7 +20,6 @@ export class AssistantService {
   constructor(
     private readonly repo: AssistantRepository,
     private readonly gemini: GeminiClient,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService
   ) {}
 
@@ -121,7 +119,7 @@ export class AssistantService {
       const sessionTtl = await this.upstash.ttl(caller.sessionKey).catch(() => -1);
       return { key: `${caller.sessionKey}_AiCalls`, ttl: sessionTtl > 0 ? sessionTtl : fallbackTtl };
     }
-    return { key: this.redis.envKey(`AiCalls_${caller.orgUID}_${caller.userUID}`), ttl: fallbackTtl };
+    return { key: this.upstash.envKey(`AiCalls_${caller.orgUID}_${caller.userUID}`), ttl: fallbackTtl };
   }
 
   private async callsUsed(key: string): Promise<number> {

@@ -83,6 +83,14 @@ export class CostCenterController {
     return ciSuccess(await this.svc.toggle(writeContext(dto, req), { ...dto }));
   }
 
+  @Post("setDefault")
+  @HttpCode(HttpStatus.OK)
+  @AcceptForm()
+  @ApiOperation({ summary: "Mark one cost center as the default for the org" })
+  async setDefault(@Body() dto: CostCenterIdDto, @Req() req: Request) {
+    return ciSuccess(await this.svc.setDefault(writeContext(dto, req), { ...dto }));
+  }
+
   @Post("delete")
   @HttpCode(HttpStatus.OK)
   @AcceptForm()

@@ -1,5 +1,4 @@
 import { Injectable } from "@nestjs/common";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { toInt } from "../../common/utils/php-compat";
 import { DatabaseService } from "../../core/database/database.service";
@@ -18,7 +17,6 @@ export class BranchesService {
     private readonly repo: BranchesRepository,
     private readonly db: DatabaseService,
     private readonly orgSettings: OrgSettingsService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService
   ) {}
 

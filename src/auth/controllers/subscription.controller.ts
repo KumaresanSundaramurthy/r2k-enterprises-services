@@ -7,7 +7,6 @@ import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess, CiValidationError } from "../../core/response/ci-response";
 import { toInt } from "../../common/utils/php-compat";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { SessionService } from "../services/session.service";
 import { RazorpaySubscriptionService } from "../services/razorpay-subscription.service";
@@ -75,7 +74,6 @@ class ConfirmOrderPaymentDto {
 @UseFilters(CiExceptionFilter)
 export class SubscriptionController {
   constructor(
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly session: SessionService,
     private readonly billingOps: SubscriptionBillingService,
@@ -644,9 +642,9 @@ export class SubscriptionController {
     for (const role of roles) {
       const rUID = toInt(role.RoleUID);
       keys.push(
-        this.redis.orgKey(`role-menus-${rUID}`, orgToken),
-        this.redis.orgKey(`role-submenus-${rUID}`, orgToken),
-        this.redis.orgKey(`role-module-actions-${rUID}`, orgToken),
+        this.upstash.orgKey(`role-menus-${rUID}`, orgToken),
+        this.upstash.orgKey(`role-submenus-${rUID}`, orgToken),
+        this.upstash.orgKey(`role-module-actions-${rUID}`, orgToken),
       );
     }
     await this.upstash.del(...keys);

@@ -9,7 +9,6 @@ import { ErpSessionContext, ErpSessionPayload } from "../interfaces/erp-session.
 import { AuthTokenService } from "../services/auth-token.service";
 import { LoginService } from "../services/login.service";
 import { SessionService } from "../services/session.service";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { getRequestMeta } from "../utils/device-info";
 import { clearSessionCookie, readSessionToken, setSessionCookie } from "../utils/session-cookie";
@@ -21,7 +20,6 @@ export class AuthController {
     private readonly loginService: LoginService,
     private readonly sessionService: SessionService,
     private readonly tokens: AuthTokenService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService
   ) {}
 

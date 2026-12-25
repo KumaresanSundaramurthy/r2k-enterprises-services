@@ -1,5 +1,4 @@
 import { Injectable, Logger } from "@nestjs/common";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { ErpSessionPayload } from "../../auth/interfaces/erp-session.interface";
 import { DatabaseService } from "../../core/database/database.service";
@@ -23,7 +22,6 @@ export class RolesService {
     private readonly repo: RolesRepository,
     private readonly db: DatabaseService,
     private readonly orgSettings: OrgSettingsService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly orgInfoCache: OrgInfoCacheService,
     private readonly sessionSync: SessionSyncService,
@@ -107,8 +105,8 @@ export class RolesService {
   private async _markPermsDirty(orgUID: number, roleUID: number): Promise<void> {
     const dirtyTs = Math.floor(Date.now() / 1000);
     const orgToken = (await this.orgSettings.get(orgUID)).OrgToken;
-    const dirtyKey         = this.redis.orgKey(`role-perms-dirty-${roleUID}`, orgToken);
-    const activeSessionKey = this.redis.orgKey(`role-active-sessions-${roleUID}`, orgToken);
+    const dirtyKey         = this.upstash.orgKey(`role-perms-dirty-${roleUID}`, orgToken);
+    const activeSessionKey = this.upstash.orgKey(`role-active-sessions-${roleUID}`, orgToken);
 
     await Promise.all([
       this.upstash.set(dirtyKey, dirtyTs, 86400),
@@ -152,7 +150,7 @@ export class RolesService {
     const tabs = postJsonArray<TabInput>(form, "Tabs");
     await this.db.write.transaction((trx) => this.repo.saveTabs(trx, roleUID, ctx.orgUID, tabs, ctx.userUID));
     const orgToken = (await this.orgSettings.get(ctx.orgUID)).OrgToken;
-    const redisKey = this.redis.orgKey(`role-tabs-${roleUID}`, orgToken);
+    const redisKey = this.upstash.orgKey(`role-tabs-${roleUID}`, orgToken);
     const [freshMap, remainingTtl] = await Promise.all([
       this.sessionData.getRoleTabsMap(roleUID, ctx.orgUID),
       this.upstash.ttl(redisKey),
@@ -169,7 +167,7 @@ export class RolesService {
     const actions = postJsonArray<ModuleActionInput>(form, "ModuleActions");
     await this.db.write.transaction((trx) => this.repo.saveModuleActions(trx, roleUID, ctx.orgUID, actions, ctx.userUID));
     const orgToken = (await this.orgSettings.get(ctx.orgUID)).OrgToken;
-    const redisKey = this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken);
+    const redisKey = this.upstash.orgKey(`role-module-actions-${roleUID}`, orgToken);
     const [freshMap, remainingTtl] = await Promise.all([
       this.sessionData.getRoleModuleActionsMap(roleUID, ctx.orgUID),
       this.upstash.ttl(redisKey),
@@ -197,10 +195,10 @@ export class RolesService {
   private async clearRoleMenuCaches(orgUID: number, roleUID: number): Promise<void> {
     const orgToken = (await this.orgSettings.get(orgUID)).OrgToken;
     await this.upstash.del(
-      this.redis.orgKey(`role-menus-${roleUID}`, orgToken),
-      this.redis.orgKey(`role-submenus-${roleUID}`, orgToken),
-      this.redis.orgKey(`role-module-actions-${roleUID}`, orgToken),
-      this.redis.orgKey(`role-tabs-${roleUID}`, orgToken)
+      this.upstash.orgKey(`role-menus-${roleUID}`, orgToken),
+      this.upstash.orgKey(`role-submenus-${roleUID}`, orgToken),
+      this.upstash.orgKey(`role-module-actions-${roleUID}`, orgToken),
+      this.upstash.orgKey(`role-tabs-${roleUID}`, orgToken)
     );
   }
 

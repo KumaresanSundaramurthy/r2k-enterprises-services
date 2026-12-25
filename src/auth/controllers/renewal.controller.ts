@@ -6,7 +6,6 @@ import { AllowExpiredSub, CiJwtGuard } from "../../common/guards/ci-jwt.guard";
 import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess, CiValidationError } from "../../core/response/ci-response";
 import { toInt } from "../../common/utils/php-compat";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { RazorpaySubscriptionService } from "../services/razorpay-subscription.service";
 import { SubscriptionBillingService } from "../services/subscription-billing.service";
@@ -39,7 +38,6 @@ class PrepareCheckoutDto {
 @UseFilters(CiExceptionFilter)
 export class RenewalController {
   constructor(
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly razorpay: RazorpaySubscriptionService,
     private readonly billingOps: SubscriptionBillingService,

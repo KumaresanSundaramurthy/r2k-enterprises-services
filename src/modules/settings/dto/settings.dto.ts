@@ -59,6 +59,7 @@ export class TransactionSettingsFormDto extends OrgUserContextDto {
   @ApiPropertyOptional({ enum: ["regular", "without_tax"] }) @Allow() DefaultTransactionType?: string;
   @ApiPropertyOptional() @Allow() AutoDraftSave?: string | number;
   @ApiPropertyOptional({ enum: ["off", "auto", "manual"] }) @Allow() AutoUpdatePurchasePrice?: string;
+  @ApiPropertyOptional() @Allow() EnableCostCenter?: string | number;
 }
 
 // ── Bank accounts ───────────────────────────────────────────────────────────
