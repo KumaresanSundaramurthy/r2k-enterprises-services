@@ -6,9 +6,12 @@ export class UpstashService {
   private readonly logger = new Logger(UpstashService.name);
 
   /* "" for production, "S" for dev/staging — mirrors CI3's envFlag().
-     VERCEL_ENV is checked first (Vercel sets it automatically); CI_ENV is the fallback. */
+     CI_ENV is authoritative so a platform VERCEL_ENV value cannot override
+     the app's configured environment. VERCEL_ENV is only a fallback. */
   private envFlag(): string {
-    const env = process.env.VERCEL_ENV || process.env.CI_ENV || "production";
+    const env = (process.env.CI_ENV || process.env.VERCEL_ENV || "production")
+      .trim()
+      .toLowerCase();
     return env === "production" ? "" : "S";
   }
 
