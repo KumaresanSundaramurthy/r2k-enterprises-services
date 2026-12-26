@@ -88,6 +88,7 @@ export class SessionDataRepository {
             "COALESCE(GeneralSettg.EmpCodeSeparator,'-') AS EmpCodeSeparator",
             "COALESCE(GeneralSettg.EmpCodeDigits, 4) AS EmpCodeDigits",
             "COALESCE(GeneralSettg.EnableAIAssistant,'No') AS EnableAIAssistant",
+            "COALESCE(GeneralSettg.MobileTheme,'classic') AS MobileTheme",
           ].join(", ")
         )
       )

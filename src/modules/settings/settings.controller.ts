@@ -67,6 +67,14 @@ export class GeneralSettingsController {
     return ciSuccess(await this.settings.updateGeneral({ ...dto }, writeContext(dto, req), sessionKeyOf(req)));
   }
 
+  @Post("updateMobileAppearance")
+  @HttpCode(HttpStatus.OK)
+  @AcceptForm()
+  @ApiOperation({ summary: "Save the mobile-only appearance preset and refresh GenSettings in the session" })
+  async updateMobileAppearance(@Body() dto: GeneralSettingsFormDto, @Req() req: ClaimsRequest) {
+    return ciSuccess(await this.settings.updateMobileAppearance({ ...dto }, writeContext(dto, req), sessionKeyOf(req)));
+  }
+
   @Post("updateProductSettings")
   @HttpCode(HttpStatus.OK)
   @AcceptForm()

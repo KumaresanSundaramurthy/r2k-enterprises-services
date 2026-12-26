@@ -7,6 +7,7 @@ import { OrgUserContextDto } from "../../../core/dto/write-context.dto";
 // with CI3's rules and fallbacks, so properties here are only allowed through.
 
 export class GeneralSettingsFormDto extends OrgUserContextDto {
+  @ApiPropertyOptional({ enum: ["classic", "ocean", "violet", "sunset"], description: "Organization's mobile-only appearance preset" }) @Allow() MobileTheme?: string;
   @ApiPropertyOptional({ example: "₹", description: "One character" }) @Allow() CurrenySymbol?: string;
   @ApiPropertyOptional() @Allow() SerialNoDisplay?: string | number;
   @ApiPropertyOptional({ description: "1–12 (default 4)" }) @Allow() FYStartMonth?: string | number;

@@ -13,6 +13,7 @@ type Form = Record<string, unknown>;
 const DATE_FORMATS = ["d-m-Y", "d/m/Y", "Y-m-d", "Y/m/d", "d.m.Y", "m/d/Y", "d M Y"];
 const DATETIME_FORMATS = ["d-m-Y H:i", "d/m/Y H:i", "Y-m-d H:i", "d M Y H:i", "d-m-Y h:i A", "d/m/Y h:i A", "Y-m-d h:i A", "d M Y h:i A"];
 const RETURN_DAYS = [0, 3, 5, 7, 10, 14, 21, 30];
+const MOBILE_THEMES = ["classic", "ocean", "violet", "sunset"];
 
 // The posted value when it is one of the allowed ones, otherwise the fallback (CI3's in_array checks)
 function oneOf<T>(value: unknown, allowed: T[], fallback: T): T {
@@ -114,6 +115,20 @@ export class GeneralSettingsService {
     const fresh = await this.sessionData.getOrgGeneralSettings(ctx.orgUID);
     await this.sessionSync.patch(sessionKey, (session) => ({ ...session, GenSettings: { ...(fresh ?? (session.GenSettings as object)), EnableAIAssistant: enableAI } }));
     return { Message: "Settings saved successfully." };
+  }
+
+  async updateMobileAppearance(form: Form, ctx: WriteContext, sessionKey: string | undefined) {
+    const mobileTheme = oneOf(postValue(form, "MobileTheme"), MOBILE_THEMES, "classic");
+    await this.db.write("Settings.OrgSettingsTbl")
+      .where({ OrgUID: ctx.orgUID })
+      .update({ MobileTheme: mobileTheme, UpdatedBy: ctx.userUID });
+
+    const fresh = await this.sessionData.getOrgGeneralSettings(ctx.orgUID);
+    await this.sessionSync.patch(sessionKey, (session) => ({
+      ...session,
+      GenSettings: { ...(fresh ?? (session.GenSettings as object)) },
+    }));
+    return { Message: "Mobile appearance saved successfully.", MobileTheme: mobileTheme };
   }
 
   // updateProductSettings — the four product-form defaults
