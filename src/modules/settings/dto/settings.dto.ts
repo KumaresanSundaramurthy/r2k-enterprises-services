@@ -8,6 +8,13 @@ import { OrgUserContextDto } from "../../../core/dto/write-context.dto";
 
 export class GeneralSettingsFormDto extends OrgUserContextDto {
   @ApiPropertyOptional({ enum: ["classic", "ocean", "violet", "sunset"], description: "Organization's mobile-only appearance preset" }) @Allow() MobileTheme?: string;
+  @ApiPropertyOptional({ enum: ["public-sans", "plus-jakarta-sans", "inter", "dm-sans", "manrope"], description: "Organization-wide ERP font family key" }) @Allow() fontFamily?: string;
+  @ApiPropertyOptional({ description: "Desktop ERP base theme key (light-*, moderate-*, dark-*)" }) @Allow() appTheme?: string;
+  @ApiPropertyOptional({ description: "Accent preset key, empty string (theme default), or custom #RRGGBB hex" }) @Allow() appAccent?: string;
+  @ApiPropertyOptional({ enum: ["dark", "tinted", "light"] }) @Allow() appSidebar?: string;
+  @ApiPropertyOptional({ enum: ["compact", "comfortable", "spacious"] }) @Allow() appDensity?: string;
+  @ApiPropertyOptional({ enum: ["sharp", "default", "rounded"] }) @Allow() appRadius?: string;
+  @ApiPropertyOptional({ enum: ["elevated", "bordered", "flat"] }) @Allow() appSurface?: string;
   @ApiPropertyOptional({ example: "₹", description: "One character" }) @Allow() CurrenySymbol?: string;
   @ApiPropertyOptional() @Allow() SerialNoDisplay?: string | number;
   @ApiPropertyOptional({ description: "1–12 (default 4)" }) @Allow() FYStartMonth?: string | number;

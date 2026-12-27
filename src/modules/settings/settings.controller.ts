@@ -75,6 +75,22 @@ export class GeneralSettingsController {
     return ciSuccess(await this.settings.updateMobileAppearance({ ...dto }, writeContext(dto, req), sessionKeyOf(req)));
   }
 
+  @Post("updateFontAppearance")
+  @HttpCode(HttpStatus.OK)
+  @AcceptForm()
+  @ApiOperation({ summary: "Save the organization-wide ERP font family and refresh GenSettings in the session" })
+  async updateFontAppearance(@Body() dto: GeneralSettingsFormDto, @Req() req: ClaimsRequest) {
+    return ciSuccess(await this.settings.updateFontAppearance({ ...dto }, writeContext(dto, req), sessionKeyOf(req)));
+  }
+
+  @Post("updateAppAppearance")
+  @HttpCode(HttpStatus.OK)
+  @AcceptForm()
+  @ApiOperation({ summary: "Save desktop ERP theme customizer settings and refresh GenSettings in the session" })
+  async updateAppAppearance(@Body() dto: GeneralSettingsFormDto, @Req() req: ClaimsRequest) {
+    return ciSuccess(await this.settings.updateAppAppearance({ ...dto }, writeContext(dto, req), sessionKeyOf(req)));
+  }
+
   @Post("updateProductSettings")
   @HttpCode(HttpStatus.OK)
   @AcceptForm()
