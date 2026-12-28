@@ -1,7 +1,6 @@
 import { BadRequestException, ForbiddenException, GoneException, Injectable, Logger, NotFoundException } from "@nestjs/common";
 import { randomBytes } from "crypto";
 import { MailService } from "../../common/mail/mail.service";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { hashPassword, nowDateTime, parseDateTime, phpBool, toInt, verifyPassword } from "../../common/utils/php-compat";
 import { ErpSessionContext } from "../interfaces/erp-session.interface";
@@ -32,7 +31,6 @@ export class PasswordService {
     private readonly securityRepository: SecurityRepository,
     private readonly sessions: SessionService,
     private readonly tokens: AuthTokenService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly mail: MailService,
     private readonly notificationService: NotificationService

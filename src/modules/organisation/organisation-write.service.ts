@@ -1,5 +1,4 @@
 import { Injectable } from "@nestjs/common";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { toInt } from "../../common/utils/php-compat";
 import { uniqueUploadName } from "../../common/utils/upload-names";
@@ -36,7 +35,6 @@ export class OrganisationWriteService {
     private readonly repo: OrganisationRepository,
     private readonly orgSettings: OrgSettingsService,
     private readonly fileUpload: FileUploadService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly orgInfoCache: OrgInfoCacheService
   ) {}
@@ -180,7 +178,7 @@ export class OrganisationWriteService {
 
   private async clearDispatchAddressCache(orgUID: number): Promise<void> {
     const orgToken = (await this.orgSettings.get(orgUID)).OrgToken;
-    await this.upstash.del(this.redis.orgKey("org-dispatch-addresses-shipping", orgToken));
+    await this.upstash.del(this.upstash.orgKey("org-dispatch-addresses-shipping", orgToken));
   }
 
 }

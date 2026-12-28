@@ -20,7 +20,20 @@ export async function createApp(): Promise<NestExpressApplication> {
      CLIENT_URL unset → same safe default (never use the literal "*" string since that breaks credentials) */
   const origin = allowedOrigins.includes("*") || allowedOrigins.length === 0 ? true : allowedOrigins;
   // maxAge: the browser caches the preflight (OPTIONS) result per URL instead of repeating it before every call
-  app.enableCors({ origin, credentials: true, maxAge: 86400 });
+  app.enableCors((req, callback) => {
+    // Public website visitor tracking is called from the CI3 site domain, which is separate from CLIENT_URL.
+    if (req.path === "/api/launch/track-visit") {
+      callback(null, {
+        origin: true,
+        credentials: false,
+        methods: ["POST", "OPTIONS"],
+        allowedHeaders: ["Content-Type"],
+        maxAge: 86400,
+      });
+      return;
+    }
+    callback(null, { origin, credentials: true, maxAge: 86400 });
+  });
 
   app.use(cookieParser());
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, transform: true }));

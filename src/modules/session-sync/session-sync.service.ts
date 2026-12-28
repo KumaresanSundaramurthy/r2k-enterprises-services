@@ -2,7 +2,6 @@ import { Injectable, Logger } from "@nestjs/common";
 import { Request } from "express";
 import { ErpSessionPayload } from "../../auth/interfaces/erp-session.interface";
 import { SessionService } from "../../auth/services/session.service";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 
 // Request after CiJwtGuard: the verified token claims
@@ -21,7 +20,6 @@ export class SessionSyncService {
   private readonly logger = new Logger(SessionSyncService.name);
 
   constructor(
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly sessions: SessionService
   ) {}

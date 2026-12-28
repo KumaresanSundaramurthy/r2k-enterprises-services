@@ -7,6 +7,15 @@ import { OrgUserContextDto } from "../../../core/dto/write-context.dto";
 // with CI3's rules and fallbacks, so properties here are only allowed through.
 
 export class GeneralSettingsFormDto extends OrgUserContextDto {
+  @ApiPropertyOptional({ enum: ["classic", "ocean", "violet", "sunset"], description: "Organization's mobile-only appearance preset" }) @Allow() MobileTheme?: string;
+  @ApiPropertyOptional({ enum: ["public-sans", "plus-jakarta-sans", "inter", "dm-sans", "manrope"], description: "Organization-wide ERP font family key" }) @Allow() fontFamily?: string;
+  @ApiPropertyOptional({ enum: [11, 12, 13, 14, 15, 16, 17, 18], description: "Organization-wide ERP base font size in px" }) @Allow() appFontSize?: string | number;
+  @ApiPropertyOptional({ description: "Desktop ERP base theme key (light-*, moderate-*, dark-*)" }) @Allow() appTheme?: string;
+  @ApiPropertyOptional({ description: "Accent preset key, empty string (theme default), or custom #RRGGBB hex" }) @Allow() appAccent?: string;
+  @ApiPropertyOptional({ enum: ["dark", "tinted", "light"] }) @Allow() appSidebar?: string;
+  @ApiPropertyOptional({ enum: ["compact", "comfortable", "spacious"] }) @Allow() appDensity?: string;
+  @ApiPropertyOptional({ enum: ["sharp", "default", "rounded"] }) @Allow() appRadius?: string;
+  @ApiPropertyOptional({ enum: ["elevated", "bordered", "flat"] }) @Allow() appSurface?: string;
   @ApiPropertyOptional({ example: "₹", description: "One character" }) @Allow() CurrenySymbol?: string;
   @ApiPropertyOptional() @Allow() SerialNoDisplay?: string | number;
   @ApiPropertyOptional({ description: "1–12 (default 4)" }) @Allow() FYStartMonth?: string | number;
@@ -59,6 +68,7 @@ export class TransactionSettingsFormDto extends OrgUserContextDto {
   @ApiPropertyOptional({ enum: ["regular", "without_tax"] }) @Allow() DefaultTransactionType?: string;
   @ApiPropertyOptional() @Allow() AutoDraftSave?: string | number;
   @ApiPropertyOptional({ enum: ["off", "auto", "manual"] }) @Allow() AutoUpdatePurchasePrice?: string;
+  @ApiPropertyOptional() @Allow() EnableCostCenter?: string | number;
 }
 
 // ── Bank accounts ───────────────────────────────────────────────────────────

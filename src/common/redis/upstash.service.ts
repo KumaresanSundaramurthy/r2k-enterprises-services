@@ -5,6 +5,37 @@ import { Injectable, Logger } from "@nestjs/common";
 export class UpstashService {
   private readonly logger = new Logger(UpstashService.name);
 
+  /* "" for production, "S" for dev/staging — mirrors CI3's envFlag().
+     CI_ENV is authoritative so a platform VERCEL_ENV value cannot override
+     the app's configured environment. VERCEL_ENV is only a fallback. */
+  private envFlag(): string {
+    const env = (process.env.CI_ENV || process.env.VERCEL_ENV || "production")
+      .trim()
+      .toLowerCase();
+    return env === "production" ? "" : "S";
+  }
+
+  envKey(key: string): string {
+    const f = this.envFlag();
+    return f ? `${f}-${key}` : key;
+  }
+
+  orgKey(type: string, orgToken: string): string {
+    if (!orgToken) return type;
+    const f = this.envFlag();
+    return f ? `${orgToken.toLowerCase()}-${f}-${type}` : `${orgToken.toLowerCase()}-${type}`;
+  }
+
+  globalKey(type: string): string {
+    return `r2k-${type}`;
+  }
+
+  userKey(type: string, userUID: number | string, orgToken: string): string {
+    if (!orgToken) return `${type}-${userUID}`;
+    const f = this.envFlag();
+    return f ? `${orgToken.toLowerCase()}-${f}-${type}-${userUID}` : `${orgToken.toLowerCase()}-${type}-${userUID}`;
+  }
+
   // JSON values come back decoded (CI3 json_decode($raw, true)); anything else is returned as stored.
   async get<T = unknown>(key: string): Promise<T | null> {
     const raw = await this.command<string | null>(["GET", key], true);
@@ -20,6 +51,30 @@ export class UpstashService {
     const command = ["SET", key, typeof value === "string" ? value : JSON.stringify(value)];
     if (ttlSeconds > 0) command.push("EX", String(ttlSeconds));
     await this.command(command);
+  }
+
+  /** SET key value NX EX seconds — distinguishes acquired, already-locked, and Redis failures. */
+  async setIfAbsent(key: string, value: unknown, ttlSeconds: number): Promise<"OK" | "EXISTS" | "ERROR"> {
+    const url = (process.env.UPSTASH_REDIS_REST_URL || "").replace(/\/+$/, "");
+    const token = process.env.UPSTASH_REDIS_REST_TOKEN || "";
+    if (!url || !token) return "ERROR";
+    const command = ["SET", key, typeof value === "string" ? value : JSON.stringify(value), "NX"];
+    if (ttlSeconds > 0) command.push("EX", String(ttlSeconds));
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(command),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = (await res.json()) as { result?: unknown; error?: string };
+      if (body.error) throw new Error(body.error);
+      return body.result === "OK" ? "OK" : "EXISTS";
+    } catch (err) {
+      this.logger.warn(`Upstash SET NX ${key} failed: ${(err as Error).message}`);
+      return "ERROR";
+    }
   }
 
   async del(...keys: string[]): Promise<void> {

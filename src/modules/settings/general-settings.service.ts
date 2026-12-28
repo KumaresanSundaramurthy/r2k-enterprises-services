@@ -13,6 +13,20 @@ type Form = Record<string, unknown>;
 const DATE_FORMATS = ["d-m-Y", "d/m/Y", "Y-m-d", "Y/m/d", "d.m.Y", "m/d/Y", "d M Y"];
 const DATETIME_FORMATS = ["d-m-Y H:i", "d/m/Y H:i", "Y-m-d H:i", "d M Y H:i", "d-m-Y h:i A", "d/m/Y h:i A", "Y-m-d h:i A", "d M Y h:i A"];
 const RETURN_DAYS = [0, 3, 5, 7, 10, 14, 21, 30];
+const MOBILE_THEMES = ["classic", "ocean", "violet", "sunset"];
+const FONT_FAMILIES = ["public-sans", "plus-jakarta-sans", "inter", "dm-sans", "manrope"];
+const FONT_SIZES = [11, 12, 13, 14, 15, 16, 17, 18];
+const APP_THEMES = [
+  "light-indigo", "light-emerald", "light-sapphire", "light-obsidian", "light-plum",
+  "moderate-linen", "moderate-sage", "moderate-slate", "moderate-lavender", "moderate-nordic",
+  "dark-midnight", "dark-carbon", "dark-ocean", "dark-graphite", "dark-velvet",
+];
+const APP_ACCENTS = ["", "indigo", "emerald", "sapphire", "violet", "teal", "amber", "rose", "obsidian"];
+const APP_SIDEBARS = ["dark", "tinted", "light"];
+const APP_DENSITIES = ["compact", "comfortable", "spacious"];
+const APP_RADII = ["sharp", "default", "rounded"];
+const APP_SURFACES = ["elevated", "bordered", "flat"];
+const CUSTOM_HEX_RE = /^#[0-9a-fA-F]{6}$/;
 
 // The posted value when it is one of the allowed ones, otherwise the fallback (CI3's in_array checks)
 function oneOf<T>(value: unknown, allowed: T[], fallback: T): T {
@@ -116,6 +130,76 @@ export class GeneralSettingsService {
     return { Message: "Settings saved successfully." };
   }
 
+  async updateMobileAppearance(form: Form, ctx: WriteContext, sessionKey: string | undefined) {
+    const mobileTheme = oneOf(postValue(form, "MobileTheme"), MOBILE_THEMES, "classic");
+    await this.db.write("Settings.OrgSettingsTbl")
+      .where({ OrgUID: ctx.orgUID })
+      .update({ MobileTheme: mobileTheme, UpdatedBy: ctx.userUID });
+
+    const fresh = await this.sessionData.getOrgGeneralSettings(ctx.orgUID);
+    await this.sessionSync.patch(sessionKey, (session) => ({
+      ...session,
+      GenSettings: { ...(fresh ?? (session.GenSettings as object)) },
+    }));
+    return { Message: "Mobile appearance saved successfully.", MobileTheme: mobileTheme };
+  }
+
+  async updateFontAppearance(form: Form, ctx: WriteContext, sessionKey: string | undefined) {
+    const fontFamily = oneOf(postValue(form, "fontFamily"), FONT_FAMILIES, "public-sans");
+    await this.db.write("Settings.OrgSettingsTbl")
+      .where({ OrgUID: ctx.orgUID })
+      .update({ fontFamily, UpdatedBy: ctx.userUID });
+
+    const fresh = await this.sessionData.getOrgGeneralSettings(ctx.orgUID);
+    await this.sessionSync.patch(sessionKey, (session) => ({
+      ...session,
+      GenSettings: { ...(fresh ?? (session.GenSettings as object)), fontFamily },
+    }));
+    return { Message: "Font family updated successfully.", fontFamily };
+  }
+
+  async updateFontSizeAppearance(form: Form, ctx: WriteContext, sessionKey: string | undefined) {
+    const posted = postInt(form, "appFontSize");
+    const appFontSize = oneOf(posted, FONT_SIZES, 13);
+    await this.db.write("Settings.OrgSettingsTbl")
+      .where({ OrgUID: ctx.orgUID })
+      .update({ appFontSize, UpdatedBy: ctx.userUID });
+
+    const fresh = await this.sessionData.getOrgGeneralSettings(ctx.orgUID);
+    await this.sessionSync.patch(sessionKey, (session) => ({
+      ...session,
+      GenSettings: { ...(fresh ?? (session.GenSettings as object)), appFontSize },
+    }));
+    return { Message: "Font size updated successfully.", appFontSize };
+  }
+
+  async updateAppAppearance(form: Form, ctx: WriteContext, sessionKey: string | undefined) {
+    const rawAccent = String(postValue(form, "appAccent") ?? "").trim();
+    const appAccent = CUSTOM_HEX_RE.test(rawAccent)
+      ? rawAccent.toLowerCase()
+      : oneOf(rawAccent, APP_ACCENTS, "");
+
+    const values = {
+      appTheme: oneOf(postValue(form, "appTheme"), APP_THEMES, "light-indigo"),
+      appAccent,
+      appSidebar: oneOf(postValue(form, "appSidebar"), APP_SIDEBARS, "dark"),
+      appDensity: oneOf(postValue(form, "appDensity"), APP_DENSITIES, "comfortable"),
+      appRadius: oneOf(postValue(form, "appRadius"), APP_RADII, "default"),
+      appSurface: oneOf(postValue(form, "appSurface"), APP_SURFACES, "elevated"),
+    };
+
+    await this.db.write("Settings.OrgSettingsTbl")
+      .where({ OrgUID: ctx.orgUID })
+      .update({ ...values, UpdatedBy: ctx.userUID });
+
+    const fresh = await this.sessionData.getOrgGeneralSettings(ctx.orgUID);
+    await this.sessionSync.patch(sessionKey, (session) => ({
+      ...session,
+      GenSettings: { ...(fresh ?? (session.GenSettings as object)), ...values },
+    }));
+    return { Message: "Theme appearance saved successfully.", ...values };
+  }
+
   // updateProductSettings — the four product-form defaults
   async updateProduct(form: Form, ctx: WriteContext, sessionKey: string | undefined) {
     const values = {
@@ -163,6 +247,7 @@ export class GeneralSettingsService {
       AutoDraftSave: postFlag(form, "AutoDraftSave"),
       AutoUpdatePurchasePrice: oneOf(postValue(form, "AutoUpdatePurchasePrice"), ["off", "auto", "manual"], "off"),
       PurchaseCancelAction: oneOf(postValue(form, "PurchaseCancelAction"), ["ask", "debit_note", "refund"], "ask"),
+      EnableCostCenter: postFlag(form, "EnableCostCenter"),
     };
     await this.db
       .write("Settings.TransactionSettingsTbl")

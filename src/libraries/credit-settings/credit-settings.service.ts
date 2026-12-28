@@ -2,7 +2,6 @@ import { Injectable } from "@nestjs/common";
 import { DatabaseService } from "../../core/database/database.service";
 import { OrgSettings } from "../../core/org/org-settings.service";
 import { CiValidationError } from "../../core/response/ci-response";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { nowDateTime, toInt } from "../../common/utils/php-compat";
 import { currentFinancialYear2, padYear2 } from "../../core/utils/financial-year";
@@ -34,14 +33,13 @@ interface CachedCreditSettings {
 export class CreditSettingsService {
   constructor(
     private readonly db: DatabaseService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly cacheHelper: CacheHelperService
   ) {}
 
   /** Next customer number to show on the "new customer" form — Upstash first, then the database. */
   async getCustomerNextNumber(org: OrgSettings): Promise<string> {
-    const cached = await this.upstash.get<CachedCreditSettings>(this.redis.orgKey("credit-settings", org.OrgToken));
+    const cached = await this.upstash.get<CachedCreditSettings>(this.upstash.orgKey("credit-settings", org.OrgToken));
     if (cached && cached.cust_next_number) {
       return cached.cust_next_number;
     }
@@ -137,7 +135,7 @@ export class CreditSettingsService {
 
   /** Next vendor number for the "new vendor" form — Upstash first, then the database (CI3 getNextVendorNumber). */
   async getVendorNextNumber(org: OrgSettings): Promise<string> {
-    const cached = await this.upstash.get<CachedCreditSettings>(this.redis.orgKey("credit-settings", org.OrgToken));
+    const cached = await this.upstash.get<CachedCreditSettings>(this.upstash.orgKey("credit-settings", org.OrgToken));
     if (cached && cached.vend_next_number) {
       return cached.vend_next_number;
     }

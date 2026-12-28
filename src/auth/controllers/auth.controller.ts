@@ -9,7 +9,6 @@ import { ErpSessionContext, ErpSessionPayload } from "../interfaces/erp-session.
 import { AuthTokenService } from "../services/auth-token.service";
 import { LoginService } from "../services/login.service";
 import { SessionService } from "../services/session.service";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { getRequestMeta } from "../utils/device-info";
 import { clearSessionCookie, readSessionToken, setSessionCookie } from "../utils/session-cookie";
@@ -21,7 +20,6 @@ export class AuthController {
     private readonly loginService: LoginService,
     private readonly sessionService: SessionService,
     private readonly tokens: AuthTokenService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService
   ) {}
 
@@ -112,6 +110,33 @@ export class AuthController {
   async refresh(@ErpSession() session: ErpSessionContext) {
     await this.sessionService.refreshSession(session);
     return { message: "Cache refreshed successfully. Changes will reflect on next page load." };
+  }
+
+  /* Activity-based session slide (CI3's footer interceptor and /app/cache/extend both call this):
+     re-issues the session JWT for its original window length and extends the Redis session key
+     plus every sign-in cache key to match, so an actively-saved session never expires early. */
+  @Post("login/refresh")
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(ErpSessionGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Slide the session expiry to the full login window and return a re-signed JWT" })
+  async slideSession(@ErpSession() session: ErpSessionContext, @Res({ passthrough: true }) res: Response) {
+    const claims = this.tokens.verifySession(session.token);
+    const window = claims.exp && claims.iat ? claims.exp - claims.iat : this.tokens.sessionTtlSeconds;
+    const { token, expiresIn } = this.tokens.extendSession(session.key, claims.subEnd ?? 0, window);
+    await this.upstash.expire(session.key, expiresIn);
+
+    const userUID = Number(session.data.User?.UserUID ?? 0);
+    const orgToken = String(session.data.Org?.OrgToken ?? session.data.User?.OrgToken ?? "");
+    if (userUID > 0) {
+      await this.upstash.expire(this.upstash.envKey(`UserActiveSession_${userUID}`), expiresIn);
+      for (const type of ["menus", "submenus", "modules", "userinfo"]) {
+        await this.upstash.expire(this.upstash.userKey(type, userUID, orgToken), expiresIn);
+      }
+    }
+
+    setSessionCookie(res, token, expiresIn);
+    return { token, expiresIn };
   }
 
   @Post("refreshAppCache")

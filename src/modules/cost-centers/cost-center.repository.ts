@@ -17,16 +17,28 @@ export class CostCenterRepository extends BaseRepository {
       return qb;
     };
     const [rows, count] = await Promise.all([
-      base().select("CostCenterUID as TablePrimaryUID", "CostCenterUID", "Name", "Description", "IsActive")
-            .orderBy("Name", "asc").limit(limit).offset(offset),
+      base().select("CostCenterUID as TablePrimaryUID", "CostCenterUID", "Name", "Description", "IsActive", "IsDefault")
+            .orderBy([{ column: "IsDefault", order: "desc" }, { column: "Name", order: "asc" }]).limit(limit).offset(offset),
       base().count({ cnt: "*" }).first(),
     ]);
     return { rows: (rows as Row[]).map(CostCenterRepository.bits), total: Number((count as any)?.cnt ?? 0) };
   }
 
   list(orgUID: number): Promise<Row[]> {
-    return this.read(TABLE).select("CostCenterUID", "Name")
-      .where({ OrgUID: orgUID, IsDeleted: 0, IsActive: 1 }).orderBy("Name", "asc");
+    return this.read(TABLE).select("CostCenterUID", "Name", "IsDefault")
+      .where({ OrgUID: orgUID, IsDeleted: 0, IsActive: 1 })
+      .orderBy([{ column: "IsDefault", order: "desc" }, { column: "Name", order: "asc" }]);
+  }
+
+  async setDefault(orgUID: number, uid: number, updatedBy: number): Promise<void> {
+    const now = new Date().toISOString().slice(0, 19).replace("T", " ");
+    await this.db.write(TABLE).where({ OrgUID: orgUID, IsDeleted: 0 }).update({ IsDefault: 0, UpdatedBy: updatedBy, UpdatedOn: now });
+    await this.db.write(TABLE).where({ CostCenterUID: uid, OrgUID: orgUID, IsDeleted: 0 }).update({ IsDefault: 1, UpdatedBy: updatedBy, UpdatedOn: now });
+  }
+
+  async hasAny(orgUID: number): Promise<boolean> {
+    const row = await this.read(TABLE).count({ cnt: "*" }).where({ OrgUID: orgUID, IsDeleted: 0 }).first();
+    return Number((row as any)?.cnt ?? 0) > 0;
   }
 
   find(orgUID: number, uid: number): Promise<Row | undefined> {

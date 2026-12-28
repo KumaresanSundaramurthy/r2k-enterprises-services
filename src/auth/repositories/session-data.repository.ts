@@ -88,6 +88,15 @@ export class SessionDataRepository {
             "COALESCE(GeneralSettg.EmpCodeSeparator,'-') AS EmpCodeSeparator",
             "COALESCE(GeneralSettg.EmpCodeDigits, 4) AS EmpCodeDigits",
             "COALESCE(GeneralSettg.EnableAIAssistant,'No') AS EnableAIAssistant",
+            "COALESCE(GeneralSettg.MobileTheme,'classic') AS MobileTheme",
+            "COALESCE(GeneralSettg.fontFamily,'public-sans') AS fontFamily",
+            "COALESCE(GeneralSettg.appFontSize, 13) AS appFontSize",
+            "COALESCE(GeneralSettg.appTheme,'light-indigo') AS appTheme",
+            "COALESCE(GeneralSettg.appAccent,'') AS appAccent",
+            "COALESCE(GeneralSettg.appSidebar,'dark') AS appSidebar",
+            "COALESCE(GeneralSettg.appDensity,'comfortable') AS appDensity",
+            "COALESCE(GeneralSettg.appRadius,'default') AS appRadius",
+            "COALESCE(GeneralSettg.appSurface,'elevated') AS appSurface",
           ].join(", ")
         )
       )

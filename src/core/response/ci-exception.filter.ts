@@ -2,7 +2,6 @@ import { ArgumentsHost, Catch, ExceptionFilter, HttpException, HttpStatus, Injec
 import { Response, Request } from "express";
 import * as jwt from "jsonwebtoken";
 import { notifyRequestError, notifyRequestValidation } from "../../libraries/telegram/notify-request-error";
-import { RedisService } from "../../common/redis/redis.service";
 import { CiFieldValidationError, CiValidationError, ciError } from "./ci-response";
 
 /**
@@ -14,7 +13,7 @@ import { CiFieldValidationError, CiValidationError, ciError } from "./ci-respons
 export class CiExceptionFilter implements ExceptionFilter {
   private readonly logger = new Logger(CiExceptionFilter.name);
 
-  constructor(private readonly redis: RedisService) {}
+  constructor() {}
 
   async catch(exception: unknown, host: ArgumentsHost): Promise<void> {
     const res = host.switchToHttp().getResponse<Response>();

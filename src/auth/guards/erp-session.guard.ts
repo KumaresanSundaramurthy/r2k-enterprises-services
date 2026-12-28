@@ -11,7 +11,6 @@ import {
 import { Reflector } from "@nestjs/core";
 import { Request } from "express";
 import { TokenExpiredError } from "@nestjs/jwt";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { parseDateTime, toInt } from "../../common/utils/php-compat";
 import { ErpSessionContext, ErpSessionPayload } from "../interfaces/erp-session.interface";
@@ -40,7 +39,6 @@ export class ErpSessionGuard implements CanActivate {
   constructor(
     private readonly reflector: Reflector,
     private readonly tokens: AuthTokenService,
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly userRepository: ErpUserRepository
   ) {}
@@ -78,7 +76,7 @@ export class ErpSessionGuard implements CanActivate {
     const userUID = toInt(data.User.UserUID);
     if (!storedToken || !userUID) return;
 
-    let activeToken = await this.upstash.get<string>(this.redis.envKey(`UserActiveSession_${userUID}`));
+    let activeToken = await this.upstash.get<string>(this.upstash.envKey(`UserActiveSession_${userUID}`));
     if (activeToken === null) {
       activeToken = await this.userRepository.getCurrentSessionToken(userUID);
     }

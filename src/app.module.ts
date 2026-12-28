@@ -57,6 +57,7 @@ import { NotificationsModule } from "./modules/notifications/notifications.modul
 import { RemindersModule } from "./modules/reminders/reminders.module";
 import { DataImportModule } from "./modules/data-import/data-import.module";
 import { CostCentersModule } from "./modules/cost-centers/cost-center.module";
+import { WebsiteVisitorsModule } from "./modules/website-visitors/website-visitors.module";
 
 @Module({
   imports: [
@@ -111,6 +112,7 @@ import { CostCentersModule } from "./modules/cost-centers/cost-center.module";
     RemindersModule,
     DataImportModule,
     CostCentersModule,
+    WebsiteVisitorsModule,
     AuthModule,
     ShopAuthModule,
     ProductsModule,

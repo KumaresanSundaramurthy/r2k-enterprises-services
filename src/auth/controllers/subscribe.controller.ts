@@ -7,7 +7,6 @@ import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { ciSuccess, CiValidationError } from "../../core/response/ci-response";
 import { toInt } from "../../common/utils/php-compat";
 import { TelegramNotifier } from "../../libraries/telegram/telegram-notifier";
-import { RedisService } from "../../common/redis/redis.service";
 import { UpstashService } from "../../common/redis/upstash.service";
 import { SessionService } from "../services/session.service";
 import { SubscriptionBillingService } from "../services/subscription-billing.service";
@@ -34,7 +33,6 @@ class ChangePlanDto {
 @UseFilters(CiExceptionFilter)
 export class SubscribeController {
   constructor(
-    private readonly redis: RedisService,
     private readonly upstash: UpstashService,
     private readonly session: SessionService,
     private readonly billingOps: SubscriptionBillingService,
