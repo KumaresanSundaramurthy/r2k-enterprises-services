@@ -83,6 +83,14 @@ export class GeneralSettingsController {
     return ciSuccess(await this.settings.updateFontAppearance({ ...dto }, writeContext(dto, req), sessionKeyOf(req)));
   }
 
+  @Post("updateFontSizeAppearance")
+  @HttpCode(HttpStatus.OK)
+  @AcceptForm()
+  @ApiOperation({ summary: "Save the organization-wide ERP base font size and refresh GenSettings in the session" })
+  async updateFontSizeAppearance(@Body() dto: GeneralSettingsFormDto, @Req() req: ClaimsRequest) {
+    return ciSuccess(await this.settings.updateFontSizeAppearance({ ...dto }, writeContext(dto, req), sessionKeyOf(req)));
+  }
+
   @Post("updateAppAppearance")
   @HttpCode(HttpStatus.OK)
   @AcceptForm()

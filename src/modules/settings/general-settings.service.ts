@@ -15,6 +15,7 @@ const DATETIME_FORMATS = ["d-m-Y H:i", "d/m/Y H:i", "Y-m-d H:i", "d M Y H:i", "d
 const RETURN_DAYS = [0, 3, 5, 7, 10, 14, 21, 30];
 const MOBILE_THEMES = ["classic", "ocean", "violet", "sunset"];
 const FONT_FAMILIES = ["public-sans", "plus-jakarta-sans", "inter", "dm-sans", "manrope"];
+const FONT_SIZES = [11, 12, 13, 14, 15, 16, 17, 18];
 const APP_THEMES = [
   "light-indigo", "light-emerald", "light-sapphire", "light-obsidian", "light-plum",
   "moderate-linen", "moderate-sage", "moderate-slate", "moderate-lavender", "moderate-nordic",
@@ -155,6 +156,21 @@ export class GeneralSettingsService {
       GenSettings: { ...(fresh ?? (session.GenSettings as object)), fontFamily },
     }));
     return { Message: "Font family updated successfully.", fontFamily };
+  }
+
+  async updateFontSizeAppearance(form: Form, ctx: WriteContext, sessionKey: string | undefined) {
+    const posted = postInt(form, "appFontSize");
+    const appFontSize = oneOf(posted, FONT_SIZES, 13);
+    await this.db.write("Settings.OrgSettingsTbl")
+      .where({ OrgUID: ctx.orgUID })
+      .update({ appFontSize, UpdatedBy: ctx.userUID });
+
+    const fresh = await this.sessionData.getOrgGeneralSettings(ctx.orgUID);
+    await this.sessionSync.patch(sessionKey, (session) => ({
+      ...session,
+      GenSettings: { ...(fresh ?? (session.GenSettings as object)), appFontSize },
+    }));
+    return { Message: "Font size updated successfully.", appFontSize };
   }
 
   async updateAppAppearance(form: Form, ctx: WriteContext, sessionKey: string | undefined) {

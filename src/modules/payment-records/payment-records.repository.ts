@@ -7,6 +7,9 @@ type Row = Record<string, unknown>;
 
 const PAYMENTS = "Transaction.PaymentsTbl";
 
+// Payments created without a user (CreatedBy = 0) are system-generated records.
+const PAYMENT_CREATED_BY_NAME = "CASE WHEN P.CreatedBy = 0 THEN 'System' ELSE CONCAT(CrUser.FirstName, ' ', CrUser.LastName) END AS CreatedByName";
+
 /*
  * Expense and indirect-income payments keep their record's UID in TransUID, not a TransactionsTbl UID. CI3
  * joined every payment to TransactionsTbl by TransUID, so such a payment showed (and could change) an
@@ -88,7 +91,7 @@ export class PaymentRecordsRepository extends BaseRepository {
         "BA.AccountNumber",
         "BA.IFSC",
         "BA.BranchName",
-        k.raw("CONCAT(CrUser.FirstName, ' ', CrUser.LastName) AS CreatedByName"),
+        k.raw(PAYMENT_CREATED_BY_NAME),
         "P.IsTransferredToCreditNote",
         "P.IsOnAccount",
         "P.SourceType",
@@ -168,7 +171,7 @@ export class PaymentRecordsRepository extends BaseRepository {
         "BA.BranchName",
         "BA.UPIId",
         "BA.UPINumber",
-        k.raw("CONCAT(CrUser.FirstName, ' ', CrUser.LastName) AS CreatedByName")
+        k.raw(PAYMENT_CREATED_BY_NAME)
       )
       .leftJoin("Global.PaymentTypesTbl as PT", "PT.PaymentTypeUID", "P.PaymentTypeUID")
       .leftJoin("Transaction.TransactionsTbl as T", (on) => on.on("T.TransUID", "P.TransUID").andOnVal("T.IsDeleted", "=", 0).andOn(k.raw(LINKED_TO_TRANSACTION)))

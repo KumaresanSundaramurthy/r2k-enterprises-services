@@ -9,6 +9,7 @@ import { OrgUserContextDto } from "../../../core/dto/write-context.dto";
 export class GeneralSettingsFormDto extends OrgUserContextDto {
   @ApiPropertyOptional({ enum: ["classic", "ocean", "violet", "sunset"], description: "Organization's mobile-only appearance preset" }) @Allow() MobileTheme?: string;
   @ApiPropertyOptional({ enum: ["public-sans", "plus-jakarta-sans", "inter", "dm-sans", "manrope"], description: "Organization-wide ERP font family key" }) @Allow() fontFamily?: string;
+  @ApiPropertyOptional({ enum: [11, 12, 13, 14, 15, 16, 17, 18], description: "Organization-wide ERP base font size in px" }) @Allow() appFontSize?: string | number;
   @ApiPropertyOptional({ description: "Desktop ERP base theme key (light-*, moderate-*, dark-*)" }) @Allow() appTheme?: string;
   @ApiPropertyOptional({ description: "Accent preset key, empty string (theme default), or custom #RRGGBB hex" }) @Allow() appAccent?: string;
   @ApiPropertyOptional({ enum: ["dark", "tinted", "light"] }) @Allow() appSidebar?: string;

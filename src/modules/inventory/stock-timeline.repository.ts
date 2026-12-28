@@ -37,16 +37,26 @@ const SOURCE_JOINS = `
          ON ts.TransUID = sl.TransUID AND sl.ModuleUID NOT IN (118) AND ts.IsDeleted = 0
   LEFT JOIN Products.StockAdjustmentTbl sa
          ON sa.AdjUID = sl.TransUID AND sl.ModuleUID = 118 AND sa.IsDeleted = 0`;
+// The latest adjustment per (org, product, type, qty) is resolved in a derived table because the
+// database does not allow subqueries in a JOIN ... ON condition.
 const FALLBACK_ADJUSTMENT_JOIN = `
-  LEFT JOIN Products.StockAdjustmentTbl sa_fb
+  LEFT JOIN (
+         SELECT OrgUID, ProductUID, Qty,
+                CAST(AdjType AS CHAR) COLLATE utf8mb4_unicode_ci AS AdjTypeKey,
+                MAX(AdjUID) AS AdjUID
+           FROM Products.StockAdjustmentTbl
+          WHERE IsDeleted = 0
+          GROUP BY OrgUID, ProductUID, Qty, CAST(AdjType AS CHAR) COLLATE utf8mb4_unicode_ci
+       ) sa_latest
          ON sl.ModuleUID = 118 AND sl.TransUID = 0 AND sa.AdjUID IS NULL
-        AND sa_fb.AdjUID = (
-              SELECT MAX(sa2.AdjUID) FROM Products.StockAdjustmentTbl sa2
-               WHERE sa2.IsDeleted = 0 AND sa2.OrgUID = sl.OrgUID AND sa2.ProductUID = sl.ProductUID
-                 AND sa2.AdjType COLLATE utf8mb4_unicode_ci = sl.MovementType COLLATE utf8mb4_unicode_ci
-                 AND sa2.Qty = sl.Quantity)`;
+        AND sa_latest.OrgUID = sl.OrgUID AND sa_latest.ProductUID = sl.ProductUID
+        AND sa_latest.AdjTypeKey = CAST(sl.MovementType AS CHAR) COLLATE utf8mb4_unicode_ci
+        AND sa_latest.Qty = sl.Quantity
+  LEFT JOIN Products.StockAdjustmentTbl sa_fb
+         ON sa_fb.AdjUID = sa_latest.AdjUID`;
 const REMARKS = "COALESCE(NULLIF(sl.Remarks, ''), NULLIF(COALESCE(sa.Notes, sa_fb.Notes), '')) AS Remarks";
-const PRODUCT_JOIN = `INNER JOIN Products.ProductTbl p ON p.ProductUID = sl.ProductUID AND p.IsDeleted = 0 AND ${NOT_A_BOM_PARENT}`;
+// NOT_A_BOM_PARENT stays in WHERE: the database rejects subqueries in JOIN ... ON conditions.
+const PRODUCT_JOIN = `INNER JOIN Products.ProductTbl p ON p.ProductUID = sl.ProductUID AND p.IsDeleted = 0`;
 
 /** Stock movement history (CI3 Inventory_model timeline queries). */
 @Injectable()
@@ -112,7 +122,7 @@ export class StockTimelineRepository extends BaseRepository {
          ${SOURCE_JOINS}
          ${FALLBACK_ADJUSTMENT_JOIN}
          LEFT JOIN Users.UserTbl usr ON usr.UserUID = sl.CreatedBy
-        WHERE sl.OrgUID = ? AND sl.IsDeleted = 0 ${where}
+        WHERE sl.OrgUID = ? AND sl.IsDeleted = 0 AND ${NOT_A_BOM_PARENT} ${where}
         ORDER BY ${limit > 0 ? `${sortColumn} ${sortDir}` : "sl.LedgerUID DESC"}
         ${paging}`,
       params
@@ -129,7 +139,7 @@ export class StockTimelineRepository extends BaseRepository {
          FROM Products.StockLedgerTbl sl
          ${PRODUCT_JOIN}
          ${SOURCE_JOINS}
-        WHERE sl.OrgUID = ? AND sl.IsDeleted = 0 ${where}`,
+        WHERE sl.OrgUID = ? AND sl.IsDeleted = 0 AND ${NOT_A_BOM_PARENT} ${where}`,
       params
     );
     return Number(rows[0]?.cnt ?? 0);

@@ -38,21 +38,35 @@ export class AuthTokenService {
      When set and within the session TTL, the JWT expires at the subscription end so the
      ExpiredException handler can route to renewal instead of login.
      maxOverride: cap maxTtl to this value (e.g. 7200 for signup mode). */
-  signSession(redisKey: string, graceEndTs = 0, maxOverride?: number): string {
+  /* Session JWT lifetime with the subscription clamp (grace-end, signup fallback) applied. */
+  private sessionExpiry(graceEndTs: number, maxTtl: number): number {
     const now = Math.floor(Date.now() / 1000);
-    const maxTtl = maxOverride ?? this.jwtTtlSeconds;
     const remaining = graceEndTs > now ? graceEndTs - now : 0;
     /* Fully expired (past grace period): allow only SIGNUP_EXPIRE_SECS — user can only make a payment. */
     const isFullyExpired = graceEndTs > 0 && graceEndTs <= now;
     /* When subscription expires within the normal session window, extend the JWT by SIGNUP_EXPIRE_SECS
        so the user still has a live session after grace ends to reach the payment page and complete renewal. */
-    const expiresIn = remaining > 0 && remaining < maxTtl
+    return remaining > 0 && remaining < maxTtl
       ? remaining + this.signupTtlSeconds
       : isFullyExpired ? this.signupTtlSeconds : maxTtl;
+  }
+
+  signSession(redisKey: string, graceEndTs = 0, maxOverride?: number): string {
+    const expiresIn = this.sessionExpiry(graceEndTs, maxOverride ?? this.jwtTtlSeconds);
     return this.jwtService.sign(
       { key: redisKey, iss: process.env.HTTP_HOST || "", subEnd: graceEndTs },
       { expiresIn, notBefore: 0 }
     );
+  }
+
+  // Re-issue a session token for an activity slide: same window length as at issue time.
+  extendSession(redisKey: string, graceEndTs: number, windowSeconds: number): { token: string; expiresIn: number } {
+    const expiresIn = this.sessionExpiry(graceEndTs, Math.max(60, windowSeconds || this.jwtTtlSeconds));
+    const token = this.jwtService.sign(
+      { key: redisKey, iss: process.env.HTTP_HOST || "", subEnd: graceEndTs },
+      { expiresIn, notBefore: 0 }
+    );
+    return { token, expiresIn };
   }
 
   verifySession(token: string): ErpJwtClaims {
