@@ -53,6 +53,30 @@ export class UpstashService {
     await this.command(command);
   }
 
+  /** SET key value NX EX seconds — distinguishes acquired, already-locked, and Redis failures. */
+  async setIfAbsent(key: string, value: unknown, ttlSeconds: number): Promise<"OK" | "EXISTS" | "ERROR"> {
+    const url = (process.env.UPSTASH_REDIS_REST_URL || "").replace(/\/+$/, "");
+    const token = process.env.UPSTASH_REDIS_REST_TOKEN || "";
+    if (!url || !token) return "ERROR";
+    const command = ["SET", key, typeof value === "string" ? value : JSON.stringify(value), "NX"];
+    if (ttlSeconds > 0) command.push("EX", String(ttlSeconds));
+    try {
+      const res = await fetch(url, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(command),
+        signal: AbortSignal.timeout(3000),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const body = (await res.json()) as { result?: unknown; error?: string };
+      if (body.error) throw new Error(body.error);
+      return body.result === "OK" ? "OK" : "EXISTS";
+    } catch (err) {
+      this.logger.warn(`Upstash SET NX ${key} failed: ${(err as Error).message}`);
+      return "ERROR";
+    }
+  }
+
   async del(...keys: string[]): Promise<void> {
     if (keys.length > 0) await this.command(["DEL", ...keys]);
   }

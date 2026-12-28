@@ -29,7 +29,12 @@ export class MailService {
     toName: string,
     subject: string,
     htmlContent: string,
-    options?: { replyTo?: string; cc?: string; bcc?: string }
+    options?: {
+      replyTo?: string;
+      cc?: string;
+      bcc?: string;
+      attachments?: Array<{ filename: string; content: string | Buffer; contentType?: string }>;
+    }
   ): Promise<void> {
     if (!process.env.MAIL_USERNAME || !process.env.MAIL_PASSWORD) {
       throw new Error("MAIL_USERNAME / MAIL_PASSWORD are not set");
@@ -43,6 +48,7 @@ export class MailService {
       ...(options?.replyTo ? { replyTo: options.replyTo } : {}),
       ...(options?.cc  ? { cc:  options.cc  } : {}),
       ...(options?.bcc ? { bcc: options.bcc } : {}),
+      ...(options?.attachments?.length ? { attachments: options.attachments } : {}),
     });
   }
 }

@@ -60,3 +60,12 @@ Shop customers (the e-commerce cart and orders) use separate accounts and log in
 ## 4. After deploying
 - Update `CLIENT_URL` once the frontend's real URL is known (CORS will reject requests otherwise).
 - Update the frontend's `NEXT_PUBLIC_API_URL` to this backend's deployed URL.
+
+## 5. Website visitor tracking
+- Run `sql/website_visitors_schema.sql` once. It creates the separate `WebsiteVisitors` database and `VisitTbl`.
+- Public website visitor tracking is currently disabled in the CI3 frontend. The NestJS tracking endpoint and separate `WebsiteVisitors` table remain in place for future use. Until tracking is re-enabled, no cron-job.org job is required.
+- Create one cron-job.org job calling `POST https://<stage-api>/api/launch/visitor-report` daily after midnight IST with header `Authorization: Bearer <PUBLIC_SERVICE_TOKEN>` (the existing CI3 public service token).
+  It always uses `Asia/Kolkata`, queries yesterday, reads the recipient from the top-level `email` field in `Global/billing_seller.json`, and emails an HTML report plus a CSV attachment. If there are zero visits, it does not send an email.
+- A Redis once-per-date lock prevents a repeated report for the same date.
+- Optional test query params: `?date=YYYY-MM-DD` and `?dryRun=1` (with the same Authorization header).
+- No additional visitor-tracking environment variables are required.

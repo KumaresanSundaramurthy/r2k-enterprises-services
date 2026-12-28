@@ -96,4 +96,17 @@ export class AuthTokenService {
       return false;
     }
   }
+
+  /** Verifies the shared PUBLIC_SERVICE_TOKEN created by CI3's gen_public_token.php. */
+  verifyPublicServiceToken(token: string): boolean {
+    try {
+      const claims = this.jwtService.verify<{ key?: unknown; iss?: unknown }>(token, {
+        algorithms: ["HS256"],
+        ignoreExpiration: true,
+      });
+      return claims.key === "r2k-public-service-0" || claims.iss === "r2k-public";
+    } catch {
+      return false;
+    }
+  }
 }
