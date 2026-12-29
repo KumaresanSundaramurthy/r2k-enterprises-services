@@ -25,6 +25,11 @@ export class AuthTokenService {
     return Number(process.env.LOGIN_EXPIRE_SECS) || 43200;
   }
 
+  /* Mobile (X-R2K-Client: app) sessions live longer — sliding per app-open via login/refresh. */
+  get mobileTtlSeconds(): number {
+    return Number(process.env.MOBILE_EXPIRE_SECS) || 30 * 86400;
+  }
+
   get jwtTtlSeconds(): number {
     return this.sessionTtlSeconds;
   }

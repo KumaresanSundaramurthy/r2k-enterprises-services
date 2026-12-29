@@ -39,6 +39,27 @@ export abstract class BaseRepository {
     return !!row;
   }
 
+  /**
+   * Whether a column exists — for columns CI3 reads/writes that no migration creates (e.g.
+   * JournalEntries.IsReconciled). Answered once per process and cached.
+   */
+  protected async columnExists(schema: string, table: string, column: string): Promise<boolean> {
+    const key = `${schema}.${table}.${column}`;
+    let known = BaseRepository.columns.get(key);
+    if (known === undefined) {
+      const [head, name, field] = key.split(".");
+      const row = await this.read("information_schema.COLUMNS")
+        .select("COLUMN_NAME")
+        .where({ TABLE_SCHEMA: head, TABLE_NAME: name, COLUMN_NAME: field })
+        .first();
+      known = !!row;
+      BaseRepository.columns.set(key, known);
+    }
+    return known;
+  }
+
+  private static readonly columns = new Map<string, boolean>();
+
   protected static offset(pageNo: number, limit: number): number {
     return Math.max(0, (pageNo - 1) * limit);
   }

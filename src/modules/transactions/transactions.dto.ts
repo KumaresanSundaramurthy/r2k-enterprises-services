@@ -40,6 +40,10 @@ export class TransListDto extends OrgLangContextDto {
 
   @ApiPropertyOptional({ type: Number, description: "1-based page number; used when it is not in the path" }) @Allow() PageNo?: string | number;
 
+  @ApiPropertyOptional({ description: "1 = always include SummaryStats (the mobile list stat strip), even when the org hides stats" })
+  @Allow()
+  ShowStats?: string | number;
+
   @ApiPropertyOptional({ type: String, description: "Filter as JSON (see TransFilterDto)" })
   @IsOptional()
   @Transform(toJsonObject(TransFilterDto))

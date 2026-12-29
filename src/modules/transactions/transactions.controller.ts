@@ -6,7 +6,7 @@ import { OrgContextDto } from "../../core/dto/org-context.dto";
 import { writeContext } from "../../core/request/write-context";
 import { CiExceptionFilter } from "../../core/response/ci-exception.filter";
 import { CiValidationError, ciSuccess } from "../../core/response/ci-response";
-import { postInt } from "../../core/utils/form-values";
+import { postFlag, postInt } from "../../core/utils/form-values";
 import { AuditLogService } from "../../libraries/audit-log/audit-log.service";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { PackingListsRepository } from "../packing-lists/packing-lists.repository";
@@ -77,7 +77,7 @@ export class TransactionsController {
       const [rows, total] = await Promise.all([this.packingLists.page(dto.orgId, limit, (page - 1) * limit), this.packingLists.count(dto.orgId)]);
       return ciSuccess({ Data: rows, TotalCount: total, PageNo: page, RowLimit: limit });
     }
-    return ciSuccess(await this.engine.listPage(migratedKind(moduleUID), dto.orgId, dto.branchId, pageOf(pageNo, dto), dto.RowLimit, dto.Filter ?? {}));
+    return ciSuccess(await this.engine.listPage(migratedKind(moduleUID), dto.orgId, dto.branchId, pageOf(pageNo, dto), dto.RowLimit, dto.Filter ?? {}, postFlag(dto, "ShowStats") === 1));
   }
 
   @Get("getTransactionDetail")

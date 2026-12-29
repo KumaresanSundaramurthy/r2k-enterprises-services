@@ -131,6 +131,7 @@ export class TransactionLookupsRepository extends BaseRepository {
         "Customers.Name as Name",
         "Customers.Area as Area",
         "Customers.MobileNumber",
+        "Customers.GSTIN as GSTIN",
         k.raw("MAX(COALESCE(Ship.CustAddressUID, Bill.CustAddressUID)) AS AddrUID"),
         k.raw("MAX(COALESCE(Ship.Line1, Bill.Line1)) AS Line1"),
         k.raw("MAX(COALESCE(Ship.Line2, Bill.Line2)) AS Line2"),
@@ -178,7 +179,7 @@ export class TransactionLookupsRepository extends BaseRepository {
         "product.CategoryUID",
         "category.Name as CatgName",
         "product.HSNSACCode",
-        k.raw("COALESCE(productStock.AvailableQty, 0) AS AvailableQuantity"),
+        k.raw("(SELECT COALESCE(productStock.AvailableQty, 0) FROM Products.ProductStockTbl productStock WHERE productStock.ProductUID = product.ProductUID AND productStock.OrgUID = product.OrgUID LIMIT 1) AS AvailableQuantity"),
         "product.Discount",
         "product.DiscountTypeUID",
         "discountType.Name as DiscountTypeName",
@@ -190,14 +191,12 @@ export class TransactionLookupsRepository extends BaseRepository {
         "product.IsBrandApplicable",
         k.raw("(SELECT COUNT(*) FROM Products.ProductBOMTbl pc WHERE pc.ParentProductUID = product.ProductUID AND pc.IsDeleted = 0 AND pc.IsActive = 1) AS ComboItemCount")
       )
-      .leftJoin("Products.ProductStockTbl as productStock", "productStock.ProductUID", "product.ProductUID")
       .leftJoin("Products.CategoryTbl as category", (on) => on.on("category.CategoryUID", "product.CategoryUID").andOnVal("category.IsDeleted", "=", 0).andOnVal("category.IsActive", "=", 1))
       .leftJoin("Global.DiscountTypeTbl as discountType", (on) =>
         on.on("discountType.DiscountTypeUID", "product.DiscountTypeUID").andOnVal("discountType.IsDeleted", "=", 0).andOnVal("discountType.IsActive", "=", 1)
       )
       .leftJoin("Global.PrimaryUnitTbl as primaryUnit", "primaryUnit.PrimaryUnitUID", "product.PrimaryUnitUID")
       .where({ "product.OrgUID": orgUID, "product.IsDeleted": 0, "product.IsActive": 1 })
-      .groupBy("product.ProductUID")
       .limit(30);
     if (term) this.whereAnyLike(query, ["product.ItemName", "product.PartNumber"], term);
     if (categoryUID > 0) query.where("product.CategoryUID", categoryUID);

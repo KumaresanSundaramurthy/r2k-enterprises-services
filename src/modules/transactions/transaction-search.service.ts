@@ -40,6 +40,7 @@ export class TransactionSearchService {
         text: row.Area ? `${row.Name} (${row.Area})` : row.Name,
         name: row.Name,
         area: row.Area ?? "",
+        gstin: row.GSTIN ?? "",
         balance: num(row.CustomerBalance),
         balanceType: row.BalanceType ?? "Debit",
         ...(row.AddrUID ? { address: { Line1: row.Line1, Line2: row.Line2, Pincode: row.Pincode, City: row.CityText, State: row.StateText } } : {}),

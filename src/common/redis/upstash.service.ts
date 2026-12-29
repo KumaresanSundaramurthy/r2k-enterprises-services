@@ -30,10 +30,20 @@ export class UpstashService {
     return `r2k-${type}`;
   }
 
-  userKey(type: string, userUID: number | string, orgToken: string): string {
-    if (!orgToken) return `${type}-${userUID}`;
+  userKey(type: string, userUID: number | string, orgToken: string, channel: "WEB" | "APP" = "WEB"): string {
+    // Mobile caches live in their own namespace so a days-long app session never rewrites the
+    // web caches (which keep the 12h LOGIN_EXPIRE_SECS contract), and vice-versa.
+    const base = channel === "APP" ? `app-${type}` : type;
+    if (!orgToken) return `${base}-${userUID}`;
     const f = this.envFlag();
-    return f ? `${orgToken.toLowerCase()}-${f}-${type}-${userUID}` : `${orgToken.toLowerCase()}-${type}-${userUID}`;
+    return f ? `${orgToken.toLowerCase()}-${f}-${base}-${userUID}` : `${orgToken.toLowerCase()}-${base}-${userUID}`;
+  }
+
+  // Single-session slot per client channel. WEB keeps the historical key (CI3's Middleware reads
+  // the same one); the mobile app has its own slot, so app and browser coexist and each still
+  // enforces one-session-per-device-class.
+  activeSessionKey(userUID: number | string, channel: "WEB" | "APP"): string {
+    return this.envKey(channel === "APP" ? `UserActiveSession_${userUID}-APP` : `UserActiveSession_${userUID}`);
   }
 
   // JSON values come back decoded (CI3 json_decode($raw, true)); anything else is returned as stored.

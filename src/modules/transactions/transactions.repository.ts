@@ -50,6 +50,14 @@ export class TransactionsRepository extends BaseRepository {
     super(db);
   }
 
+  /**
+   * Whether TransactionsTbl stores a cost centre. The cost-centre report groups a module's bills by this column,
+   * but deployments without it must still save documents, so the engine writes it only where it exists.
+   */
+  headerHasCostCenter(): Promise<boolean> {
+    return this.columnExists("Transaction", "TransactionsTbl", "CostCenterUID");
+  }
+
   // getTransactionPageList — one page of a module's documents with party, payment and link summaries
   async list(orgUID: number, moduleUID: number, filter: TransFilter, limit: number, offset: number): Promise<Row[]> {
     const k = this.read;

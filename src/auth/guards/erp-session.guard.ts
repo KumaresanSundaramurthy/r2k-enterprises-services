@@ -70,16 +70,35 @@ export class ErpSessionGuard implements CanActivate {
     return true;
   }
 
-  // A newer login elsewhere replaces UserActiveSession_{uid}; older sessions are terminated.
+  // Single-session enforcement, per client channel: a newer WEB login replaces the web slot, a
+  // newer APP login replaces only the app slot — the two channels never terminate each other.
   private async assertActiveSession(key: string, data: ErpSessionPayload): Promise<void> {
     const storedToken = data.User.SessionToken;
     const userUID = toInt(data.User.UserUID);
     if (!storedToken || !userUID) return;
 
-    let activeToken = await this.upstash.get<string>(this.upstash.envKey(`UserActiveSession_${userUID}`));
+    const channel = data.User.SessionChannel === "APP" ? "APP" : "WEB";
+    const slotKey = this.upstash.activeSessionKey(userUID, channel);
+    const activeToken = await this.upstash.get<string>(slotKey);
+
     if (activeToken === null) {
-      activeToken = await this.userRepository.getCurrentSessionToken(userUID);
+      if (channel === "APP") {
+        // App slot gone — revoked (password change / new phone login) or expired. Never
+        // self-heal: a days-long session must stay revocable. Force re-login.
+        await this.upstash.del(key);
+        throw sessionExpired("Your mobile session ended. Please sign in again.");
+      }
+      // WEB: identical to the historical behaviour — fall back to the DB column.
+      const dbToken = await this.userRepository.getCurrentSessionToken(userUID);
+      if (dbToken !== storedToken) {
+        await this.upstash.del(key);
+        throw sessionExpired(
+          "Your session has been terminated because your account was logged in from another device or browser."
+        );
+      }
+      return;
     }
+
     if (activeToken !== storedToken) {
       await this.upstash.del(key);
       throw sessionExpired(

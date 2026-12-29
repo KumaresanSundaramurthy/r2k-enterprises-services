@@ -99,6 +99,44 @@ export class AuthController {
     return { message: "Logged out." };
   }
 
+  /* Mobile clients (R2K Warehouse app) authenticate with the Bearer token only and need the
+     session summary the web app gets server-side from JwtData. Read-only view of the Redis
+     session payload the guard has just validated. */
+  @Get("session")
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(ErpSessionGuard)
+  @ApiBearerAuth()
+  @ApiOperation({ summary: "Current session context: user, org, role and general settings" })
+  async session(@ErpSession() session: ErpSessionContext) {
+    const d = session.data;
+    return {
+      Error: false,
+      User: {
+        UserUID: Number(d.User?.UserUID ?? 0),
+        RoleUID: Number(d.User?.RoleUID ?? 0),
+        UserName: d.User?.UserName ?? "",
+        FullName: `${d.User?.FirstName ?? ""} ${d.User?.LastName ?? ""}`.trim(),
+        EmailAddress: d.User?.EmailAddress ?? "",
+        RoleName: d.User?.RoleName ?? "",
+      },
+      Org: {
+        OrgUID: Number(d.Org?.OrgUID ?? 0),
+        OrgName: d.Org?.OrgName ?? "",
+        OrgToken: d.Org?.OrgToken ?? "",
+        BranchUID: Number((d.Org as Record<string, unknown>)?.BranchUID ?? 1),
+        BranchName: String((d.Org as Record<string, unknown>)?.BranchName ?? "Main"),
+      },
+      Subscription: d.Subscription
+        ? {
+            PlanName: String((d.Subscription as Record<string, unknown>).PlanName ?? ""),
+            Status: String((d.Subscription as Record<string, unknown>).Status ?? ""),
+            EndDate: String((d.Subscription as Record<string, unknown>).EndDate ?? ""),
+          }
+        : null,
+      GenSettings: d.GenSettings ?? {},
+    };
+  }
+
   @Post("refresh")
   @HttpCode(HttpStatus.OK)
   @UseGuards(ErpSessionGuard)
@@ -122,16 +160,18 @@ export class AuthController {
   @ApiOperation({ summary: "Slide the session expiry to the full login window and return a re-signed JWT" })
   async slideSession(@ErpSession() session: ErpSessionContext, @Res({ passthrough: true }) res: Response) {
     const claims = this.tokens.verifySession(session.token);
-    const window = claims.exp && claims.iat ? claims.exp - claims.iat : this.tokens.sessionTtlSeconds;
+    const window = claims.exp && claims.iat ? claims.exp - claims.iat
+      : session.data.User?.SessionChannel === "APP" ? this.tokens.mobileTtlSeconds : this.tokens.sessionTtlSeconds;
     const { token, expiresIn } = this.tokens.extendSession(session.key, claims.subEnd ?? 0, window);
     await this.upstash.expire(session.key, expiresIn);
 
     const userUID = Number(session.data.User?.UserUID ?? 0);
     const orgToken = String(session.data.Org?.OrgToken ?? session.data.User?.OrgToken ?? "");
     if (userUID > 0) {
-      await this.upstash.expire(this.upstash.envKey(`UserActiveSession_${userUID}`), expiresIn);
+      const channel = session.data.User?.SessionChannel === "APP" ? "APP" : "WEB";
+      await this.upstash.expire(this.upstash.activeSessionKey(userUID, channel), expiresIn);
       for (const type of ["menus", "submenus", "modules", "userinfo"]) {
-        await this.upstash.expire(this.upstash.userKey(type, userUID, orgToken), expiresIn);
+        await this.upstash.expire(this.upstash.userKey(type, userUID, orgToken, channel), expiresIn);
       }
     }
 
@@ -172,7 +212,8 @@ export class AuthController {
     const rebuilt = await this.upstash.get<ErpSessionPayload>(sessionKey);
     if (rebuilt) {
       rebuilt.User.PermsSeenAt = permsDirtyAt;
-      await this.upstash.set(sessionKey, rebuilt, remainingTtl > 0 ? remainingTtl : this.tokens.sessionTtlSeconds);
+      const fallbackTtl = rebuilt.User.SessionChannel === "APP" ? this.tokens.mobileTtlSeconds : this.tokens.sessionTtlSeconds;
+      await this.upstash.set(sessionKey, rebuilt, remainingTtl > 0 ? remainingTtl : fallbackTtl);
     }
 
     return { ok: true };

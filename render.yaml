@@ -42,18 +42,6 @@ services:
         sync: false
       - key: COOKIE_DOMAIN
         sync: false
-      - key: REDIS_PROTOCOL
-        sync: false
-      - key: REDIS_HOST
-        sync: false
-      - key: REDIS_PORT
-        sync: false
-      - key: REDIS_DATABASE
-        sync: false
-      - key: REDIS_USERNAME
-        sync: false
-      - key: REDIS_PASSWORD
-        sync: false
       - key: UPSTASH_REDIS_REST_URL
         sync: false
       - key: UPSTASH_REDIS_REST_TOKEN

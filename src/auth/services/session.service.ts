@@ -47,8 +47,11 @@ export class SessionService {
     const built = await this.buildSession(user);
     const userUID = toInt(user.UserUID);
     const orgToken = user.OrgToken ?? "";
+    /* Channel first: web sessions live LOGIN_EXPIRE_SECS (12h), mobile app sessions MOBILE_EXPIRE_SECS (days). */
+    const channel = meta.client === "app" ? "APP" : "WEB";
+    const baseTtl = channel === "APP" ? this.tokens.mobileTtlSeconds : this.tokens.sessionTtlSeconds;
     /* signupMode: cap JWT + Redis TTL to SIGNUP_EXPIRE_SECS so the user is nudged to pick a plan before getting a full session. */
-    const ttl = signupMode ? Math.min(this.tokens.sessionTtlSeconds, this.tokens.signupTtlSeconds) : this.tokens.sessionTtlSeconds;
+    const ttl = signupMode ? Math.min(baseTtl, this.tokens.signupTtlSeconds) : baseTtl;
 
     const auditId = await this.securityRepository
       .insertLoginAudit({
@@ -67,10 +70,14 @@ export class SessionService {
         return null;
       });
 
-    // Single-session token — a newer login overwrites UserActiveSession_{uid}, ending older sessions.
+    // Single-session token - each channel (WEB / APP) gets its own slot so the mobile app and
+    // the browser can stay signed in with the same account without terminating each other.
+    // A newer login on the SAME channel still replaces the older one on that channel.
+    // (channel + ttl were derived above — one source of truth.)
     const sessionToken = randomBytes(32).toString("hex");
     built.payload.User.auditId = auditId ?? 0;
     built.payload.User.SessionToken = sessionToken;
+    built.payload.User.SessionChannel = channel;
 
     const redisKey = `${randomUUID()}-${userUID}`;
     await this.upstash.set(redisKey, built.payload, ttl);
@@ -86,16 +93,24 @@ export class SessionService {
     const { device } = meta;
     const deviceLabel = `${device.browser} / ${device.os} (${device.deviceType})`;
     const now = nowDateTime();
-    await this.userRepository.update(userUID, {
-      LastLogin: now,
-      CurrentSessionToken: sessionToken,
-      LastLoginOn: now,
-      LastLoginIP: meta.ipAddress,
-      LastLoginDevice: loginType === "WEB" ? deviceLabel : `${loginType} / ${deviceLabel}`,
-    });
+    await this.userRepository.update(userUID, channel === "WEB"
+      ? {
+          LastLogin: now,
+          CurrentSessionToken: sessionToken,
+          LastLoginOn: now,
+          LastLoginIP: meta.ipAddress,
+          LastLoginDevice: loginType === "WEB" ? deviceLabel : `${loginType} / ${deviceLabel}`,
+        }
+      // App logins must not touch CurrentSessionToken — the web single-session fallback reads it.
+      : {
+          LastLogin: now,
+          LastLoginOn: now,
+          LastLoginIP: meta.ipAddress,
+          LastLoginDevice: `${loginType === "WEB" ? "APP" : loginType} / ${deviceLabel}`,
+        });
 
-    await this.upstash.set(this.upstash.envKey(`UserActiveSession_${userUID}`), sessionToken, ttl);
-    await this.writeUserCaches(userUID, orgToken, built, user, ttl);
+    await this.upstash.set(this.upstash.activeSessionKey(userUID, channel), sessionToken, ttl);
+    await this.writeUserCaches(userUID, orgToken, built, user, ttl, channel);
 
     /* Clamp JWT expiry to subscription grace-end so an expiring subscription is enforced. */
     const sub = built.payload.Subscription;
@@ -107,7 +122,10 @@ export class SessionService {
       }
     }
     const nowSecs = Math.floor(Date.now() / 1000);
-    const token = this.tokens.signSession(redisKey, graceEndTs, signupMode ? this.tokens.signupTtlSeconds : undefined);
+    const token = this.tokens.signSession(redisKey, graceEndTs,
+      channel === "APP" && !signupMode ? this.tokens.mobileTtlSeconds
+      : signupMode ? this.tokens.signupTtlSeconds
+      : undefined);
     const remaining = graceEndTs > nowSecs ? graceEndTs - nowSecs : 0;
     const isFullyExpired = graceEndTs > 0 && graceEndTs <= nowSecs;
     const expiresIn = remaining > 0 && remaining < ttl ? remaining : isFullyExpired ? this.tokens.signupTtlSeconds : ttl;
@@ -133,16 +151,18 @@ export class SessionService {
     const built = await this.buildSession(user);
     const remainingTtl = await this.upstash.ttl(session.key);
     /* extendToFull: used after payment so the session gets a full TTL instead of the leftover. */
-    const ttl = extendToFull ? this.tokens.sessionTtlSeconds : (remainingTtl > 0 ? remainingTtl : this.tokens.sessionTtlSeconds);
+    const channelTtl = session.data.User.SessionChannel === "APP" ? this.tokens.mobileTtlSeconds : this.tokens.sessionTtlSeconds;
+    const ttl = extendToFull ? channelTtl : (remainingTtl > 0 ? remainingTtl : channelTtl);
 
-    // Keep the single-session token and audit id so the refresh does not end the session.
+    // Keep the single-session token, channel and audit id so the refresh does not end the session.
     // Preserve previous-login info: DB was already updated to NOW before this refresh runs.
     built.payload.User.SessionToken = session.data.User.SessionToken;
+    built.payload.User.SessionChannel = session.data.User.SessionChannel ?? "WEB";
     built.payload.User.auditId = session.data.User.auditId ?? 0;
     built.payload.User.LastLoginOn = session.data.User.LastLoginOn ?? null;
     built.payload.User.LastLoginDevice = session.data.User.LastLoginDevice ?? null;
     await this.upstash.set(session.key, built.payload, ttl);
-    await this.writeUserCaches(userUID, orgToken, built, user, ttl);
+    await this.writeUserCaches(userUID, orgToken, built, user, ttl, session.data.User.SessionChannel === "APP" ? "APP" : "WEB");
     await this.upstash.del(this.upstash.orgKey("org-info", orgToken));
   }
 
@@ -158,8 +178,18 @@ export class SessionService {
       const userUID = toInt(data.User.UserUID);
       const orgToken = String(data.Org?.OrgToken ?? data.User.OrgToken ?? "");
       if (userUID > 0) {
-        await this.revokeActiveSession(userUID);
-        await this.upstash.del(...USER_CACHE_TYPES.map((type) => this.upstash.userKey(type, userUID, orgToken)));
+        // Logout ends THIS session's channel slot only. WEB logout clears the web slot (and the
+        // DB CurrentSessionToken fallback); an APP logout never touches the web slot — so signing
+        // out on the phone leaves the browser (and vice-versa) intact.
+        const channel = data.User.SessionChannel === "APP" ? "APP" : "WEB";
+        await this.upstash.del(this.upstash.activeSessionKey(userUID, channel));
+        if (channel === "WEB") await this.userRepository.clearSessionToken(userUID).catch(() => undefined);
+        await this.upstash.del(
+          ...USER_CACHE_TYPES.flatMap((type) => [
+            this.upstash.userKey(type, userUID, orgToken, "WEB"),
+            this.upstash.userKey(type, userUID, orgToken, "APP"),
+          ])
+        );
       }
 
       const roleUID = toInt(data.User.RoleUID);
@@ -180,13 +210,16 @@ export class SessionService {
     await this.upstash.del(redisKey);
   }
 
-  // Ends whatever session the user currently has (after a password change or reset).
+  // Ends whatever sessions the user has on BOTH channels (after a password change or reset).
   async revokeActiveSession(userUID: number): Promise<void> {
-    await this.upstash.del(this.upstash.envKey(`UserActiveSession_${userUID}`));
+    await this.upstash.del(
+      this.upstash.activeSessionKey(userUID, "WEB"),
+      this.upstash.activeSessionKey(userUID, "APP")
+    );
     await this.userRepository.clearSessionToken(userUID);
   }
 
-  private async writeUserCaches(userUID: number, orgToken: string, built: BuiltSession, user: ErpUserRow, ttl: number): Promise<void> {
+  private async writeUserCaches(userUID: number, orgToken: string, built: BuiltSession, user: ErpUserRow, ttl: number, channel: "WEB" | "APP" = "WEB"): Promise<void> {
     // The cached user row omits the password hash and the verification columns only this API selects.
     const { UserPassword: _password, OrgIsEmailVerified: _verified, OrgEmail: _orgEmail, ...userInfo } = user;
     const entries: Array<{ key: string; value: unknown }> = [
@@ -197,7 +230,7 @@ export class SessionService {
     ];
     // allSettled so a single Redis failure does not block the remaining writes or fail login.
     const results = await Promise.allSettled(
-      entries.map(({ key, value }) => this.upstash.set(this.upstash.userKey(key, userUID, orgToken), value, ttl))
+      entries.map(({ key, value }) => this.upstash.set(this.upstash.userKey(key, userUID, orgToken, channel), value, ttl))
     );
     results.forEach((r, i) => {
       if (r.status === "rejected") {

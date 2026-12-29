@@ -147,7 +147,7 @@ export class TransactionEngineService {
   }
 
   // getPageDetails — the CI3 JS builds the rows from Data
-  async listPage(kind: DocumentKind, orgUID: number, branchUID: number, pageNo: number, rowLimit: number | undefined, filter: TransFilter) {
+  async listPage(kind: DocumentKind, orgUID: number, branchUID: number, pageNo: number, rowLimit: number | undefined, filter: TransFilter, forceStats = false) {
     const limit = await this.orgSettings.resolveRowLimit(orgUID, rowLimit);
     const scoped = { ...filter, BranchUID: branchUID };
     const [rows, total, settings, templates] = await Promise.all([
@@ -162,7 +162,7 @@ export class TransactionEngineService {
       PageNo: pageNo,
       RowLimit: limit,
       ...(templates ? { WhatsAppTemplate: templates.WhatsApp ?? null } : {}),
-      ...(kind.listStats && settings.showStats ? { SummaryStats: await this.reads.summaryStats(orgUID, kind.moduleUID, scoped) } : {}),
+      ...(kind.listStats && (settings.showStats || forceStats) ? { SummaryStats: await this.reads.summaryStats(orgUID, kind.moduleUID, scoped) } : {}),
     };
   }
 
@@ -295,7 +295,7 @@ export class TransactionEngineService {
     await this.checkParty(kind, ctx.orgUID, input.partyUID);
     const saved = await this.db.write.transaction(async (trx) => {
       const resolved = await this.resolveNumber(trx, kind, ctx.orgUID, amounts);
-      const header = this.header(kind, ctx, amounts, form, input.partyUID, resolved);
+      const header = await this.header(kind, ctx, amounts, form, input.partyUID, resolved);
       const transUID = await this.insertWithRetry(trx, kind, ctx.orgUID, header, resolved, amounts.transDate);
       await this.writes.saveCharges(trx, ctx.orgUID, transUID, ctx.userUID, TransactionEngineService.postedCharges(form));
       await this.writes.insertDetail(trx, { FinancialYear: amounts.financialYear, TransUID: transUID, ...(await this.detail(trx, kind, ctx.orgUID, form, input)) });
@@ -338,7 +338,7 @@ export class TransactionEngineService {
       let activeUID = transUID;
       const cloned = finalising && !kind.noReinsert && (await this.reads.hasNewer(trx, orgUID, kind.moduleUID, transUID));
       if (cloned) {
-        const header = { ...this.header(kind, ctx, amounts, form, input.partyUID, resolved!), ...extraHeader };
+        const header = { ...(await this.header(kind, ctx, amounts, form, input.partyUID, resolved!)), ...extraHeader };
         activeUID = await this.writes.insertHeader(trx, header);
         await this.writes.updateDetail(trx, transUID, amounts.financialYear, { ...detail, TransUID: activeUID });
         await this.writes.softDeleteItems(trx, orgUID, transUID, userUID);
@@ -347,7 +347,7 @@ export class TransactionEngineService {
         await this.writes.deleteHeader(trx, orgUID, transUID);
       } else {
         await this.writes.updateHeader(trx, orgUID, transUID, {
-          ...this.updateHeader(kind, ctx, amounts, form, input.partyUID),
+          ...(await this.updateHeader(kind, ctx, amounts, form, input.partyUID)),
           ...extraHeader,
           ...(resolved ? { PrefixUID: resolved.prefixUID, TransNumber: resolved.transNumber, UniqueNumber: resolved.uniqueNumber } : {}),
         });
@@ -636,9 +636,9 @@ export class TransactionEngineService {
   // ── Row builders ─────────────────────────────────────────────────────
 
   // _buildTransHeader — a bill that takes payments starts unpaid (hasPaidAmount / hasIsFullyPaid)
-  private header(kind: DocumentKind, ctx: WriteContext, amounts: TransAmounts, form: Form, partyUID: number, resolved: ResolvedNumber): Row {
+  private async header(kind: DocumentKind, ctx: WriteContext, amounts: TransAmounts, form: Form, partyUID: number, resolved: ResolvedNumber): Promise<Row> {
     return {
-      ...this.updateHeader(kind, ctx, amounts, form, partyUID),
+      ...(await this.updateHeader(kind, ctx, amounts, form, partyUID)),
       PrefixUID: resolved.prefixUID,
       UniqueNumber: resolved.uniqueNumber,
       TransNumber: resolved.transNumber,
@@ -651,7 +651,7 @@ export class TransactionEngineService {
   }
 
   // _buildTransUpdateHeader — the amounts, party and status; the stored PDF is cleared so it is rebuilt
-  private updateHeader(kind: DocumentKind, ctx: WriteContext, amounts: TransAmounts, form: Form, partyUID: number): Row {
+  private async updateHeader(kind: DocumentKind, ctx: WriteContext, amounts: TransAmounts, form: Form, partyUID: number): Promise<Row> {
     return {
       OrgUID: ctx.orgUID,
       BranchUID: ctx.branchUID ?? 1,
@@ -681,6 +681,9 @@ export class TransactionEngineService {
       ExtraDiscType: postString(form, "extDiscountType") || null,
       NetAmount: amounts.netAmount,
       DocStatus: amounts.isDraft ? "Draft" : kind.initialStatus,
+      // Cost centres are a TransactionsTbl column (the cost-centre report groups bills by it); some deployments
+      // have no such column, so it is written only where it exists.
+      ...(await this.reads.headerHasCostCenter() ? { CostCenterUID: postInt(form, "costCenterUID") || null } : {}),
       UpdatedBy: ctx.userUID,
       PdfPath: null,
     };
@@ -699,7 +702,6 @@ export class TransactionEngineService {
       ValidityDate: input.validityDate,
       Reference: postString(form, kind.referencePostKey ?? "referenceDetails") || null,
       Notes: postString(form, "transNotes") || null,
-      CostCenterUID: postInt(form, "costCenterUID") || null,
       TermsConditions: postString(form, "transTermsCond") || null,
       SignatureUID: postInt(form, "SignatureUID") || null,
       PlaceOfSupplyCode: postString(form, "placeOfSupplyCode") || null,

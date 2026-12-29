@@ -28,9 +28,12 @@ export interface RequestMeta {
   ipAddress: string;
   userAgent: string;
   device: DeviceInfo;
+  /* Caller channel: the mobile app sends X-R2K-Client: app; everything else is web (unchanged). */
+  client?: "web" | "app";
 }
 
 export function getRequestMeta(req: Request): RequestMeta {
   const userAgent = req.headers["user-agent"] || "";
-  return { ipAddress: req.ip || "", userAgent, device: getDeviceInfo(userAgent) };
+  const header = String(req.headers["x-r2k-client"] || "").trim().toLowerCase();
+  return { ipAddress: req.ip || "", userAgent, device: getDeviceInfo(userAgent), client: header === "app" ? "app" : "web" };
 }

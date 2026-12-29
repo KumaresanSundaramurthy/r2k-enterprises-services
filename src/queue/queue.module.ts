@@ -1,17 +1,21 @@
 import { BullModule } from "@nestjs/bullmq";
 import { Global, Module } from "@nestjs/common";
 
+/* Upstash Redis TCP endpoint — same credentials as REST (Upstash uses one token for both) */
+const upstashHost = (process.env.UPSTASH_REDIS_REST_URL || "")
+  .replace(/^https?:\/\//, "")
+  .replace(/\/$/, "");
+
 @Global()
 @Module({
   imports: [
     BullModule.forRoot({
       connection: {
-        host:     process.env.REDIS_HOST     || "localhost",
-        port:     Number(process.env.REDIS_PORT     || 6379),
-        db:       Number(process.env.REDIS_DATABASE || 0),
-        username: process.env.REDIS_USERNAME || undefined,
-        password: process.env.REDIS_PASSWORD || undefined,
-        tls: process.env.REDIS_PROTOCOL === "tls" || process.env.REDIS_PROTOCOL === "rediss" ? {} : undefined,
+        host:     upstashHost,
+        port:     6379,
+        username: "default",
+        password: process.env.UPSTASH_REDIS_REST_TOKEN,
+        tls:      {},
       },
     }),
   ],

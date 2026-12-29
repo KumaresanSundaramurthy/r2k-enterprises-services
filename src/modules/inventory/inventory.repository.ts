@@ -50,7 +50,9 @@ export class InventoryRepository extends BaseRepository {
          SUM(CASE WHEN COALESCE(ps.AvailableQty, 0) <= p.LowStockAlertAt THEN 1 ELSE 0 END) AS lowStockCount,
          SUM(CASE WHEN COALESCE(ps.AvailableQty, 0) <= p.LowStockAlertAt THEN COALESCE(ps.AvailableQty, 0) ELSE 0 END) AS lowStockQty,
          SUM(CASE WHEN COALESCE(ps.AvailableQty, 0) > 0 THEN COALESCE(ps.AvailableQty, 0) * p.SellingPrice ELSE 0 END) AS saleValue,
-         SUM(CASE WHEN COALESCE(ps.AvailableQty, 0) > 0 THEN COALESCE(ps.AvailableQty, 0) * p.PurchasePrice ELSE 0 END) AS purchaseValue
+         SUM(CASE WHEN COALESCE(ps.AvailableQty, 0) > 0 THEN COALESCE(ps.AvailableQty, 0) * p.PurchasePrice ELSE 0 END) AS purchaseValue,
+          SUM(CASE WHEN COALESCE(ps.AvailableQty, 0) <= 0 THEN 1 ELSE 0 END) AS outOfStockCount,
+          COUNT(*) AS totalCount
        FROM Products.ProductTbl p
        LEFT JOIN Products.ProductStockTbl ps ON ps.ProductUID = p.ProductUID
        WHERE p.OrgUID = ? AND p.IsDeleted = 0 AND p.IsActive = 1 AND p.ProductType = 'Product' AND ${NOT_A_BOM_PARENT}`,

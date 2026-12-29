@@ -10,6 +10,8 @@ export interface ErpSessionPayload {
     RoleName: string | null;
     OrgToken: string;
     SessionToken?: string;
+    /* Which client created this session: WEB (CI3/browser) or APP (mobile). Drives the single-session slot key. */
+    SessionChannel?: "WEB" | "APP";
     auditId?: number;
     [key: string]: unknown;
   };
