@@ -1,7 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { escapeHtml, parseDateTime, phpDate, phpRound, resolveCdnUrl, smartDecimal } from "../../common/utils/php-compat";
-import { applyTokens, buildQrHtml, numberToWords } from "../../common/utils/print-tokens";
-import { OrgSettingsService } from "../../core/org/org-settings.service";
+import { applyTokens, buildQrHtml, buildQrUrl, numberToWords } from "../../common/utils/print-tokens";
+import { OrgSettings, OrgSettingsService } from "../../core/org/org-settings.service";
 import { CiValidationError } from "../../core/response/ci-response";
 import { OrgInfoCacheService } from "../../libraries/org-info-cache/org-info-cache.service";
 import { PdfRendererService } from "../../libraries/pdf-renderer/pdf-renderer.service";
@@ -11,6 +11,28 @@ import { TransactionsRepository } from "./transactions.repository";
 type Row = Record<string, unknown>;
 
 const NON_EDITABLE = ["Converted", "Cancelled", "Rejected"];
+const PRINT_PDF_CACHE_TTL_MS = 60_000;
+const PRINT_PDF_CACHE_LIMIT = 50;
+const printPdfCache = new Map<string, { expires: number; bytes: Buffer }>();
+
+function cachedPdf(key: string): Buffer | undefined {
+  const hit = printPdfCache.get(key);
+  if (!hit) return undefined;
+  if (hit.expires <= Date.now()) {
+    printPdfCache.delete(key);
+    return undefined;
+  }
+  return hit.bytes;
+}
+
+function storePdf(key: string, bytes: Buffer): void {
+  if (printPdfCache.size >= PRINT_PDF_CACHE_LIMIT) printPdfCache.delete(printPdfCache.keys().next().value as string);
+  printPdfCache.set(key, { expires: Date.now() + PRINT_PDF_CACHE_TTL_MS, bytes });
+}
+
+function printCacheKey(header: Row, orgUID: number, moduleUID: number, variant: string): string {
+  return `${orgUID}:${moduleUID}:${s(header.TransUID)}:${variant}:${s(header.UpdatedOn)}:${s(header.NetAmount)}:${s(header.DocStatus)}`;
+}
 
 /* CSS injected into every A4 PDF render. The template's .print-footer is hidden because
    Puppeteer's footerTemplate (built in pdf() / previewPdf()) renders the footer correctly
@@ -21,7 +43,13 @@ function pdfCss(size: string): string {
     `body{padding:0 5mm 80px!important;margin:0!important;}` +
     `.print-content{margin:0!important;}` +
     `#trans-type-header td{border-left:none!important;border-right:none!important;}` +
-    `.print-footer{display:none!important;}`
+    `.print-footer{display:none!important;}` +
+    /* Keep the UPI cell compact: the extra <br> tags and the 150px QR push
+       short invoices onto a second page. */
+    `td:has(> div img[src*="create-qr-code"]) br{display:none!important;}` +
+    `td:has(> div img[src*="create-qr-code"]){min-width:132px!important;}` +
+    `img[src*="create-qr-code"]{width:100px!important;height:100px!important;}` +
+    `.qr-logo-overlay{width:32px!important;height:32px!important;}`
   );
 }
 
@@ -66,10 +94,14 @@ const n = (value: unknown) => Number(value ?? 0) || 0;
  * Fetches an image URL and returns it as a data: URI so Chrome has nothing external to load.
  * Returns the original URL on any fetch error so the PDF still renders (possibly without the image).
  */
-async function inlineImageUrl(url: string): Promise<string> {
-  if (!url || url.startsWith("data:")) return url;
+const IMAGE_DATA_TTL_MS = 30 * 60_000;
+const IMAGE_DATA_CACHE_LIMIT = 100;
+const imageDataCache = new Map<string, { expires: number; dataUri: string }>();
+const imageDataRequests = new Map<string, Promise<string>>();
+
+async function fetchImageDataUri(url: string, timeoutMs: number): Promise<string> {
   try {
-    const res = await fetch(url, { signal: AbortSignal.timeout(3000) });
+    const res = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return url;
     const contentType = res.headers.get("content-type") || "image/png";
     const buf = await res.arrayBuffer();
@@ -77,6 +109,26 @@ async function inlineImageUrl(url: string): Promise<string> {
   } catch {
     return url;
   }
+}
+
+async function inlineImageUrl(url: string, timeoutMs = 3000): Promise<string> {
+  if (!url || url.startsWith("data:")) return url;
+  const cached = imageDataCache.get(url);
+  if (cached && cached.expires > Date.now()) return cached.dataUri;
+  if (cached) imageDataCache.delete(url);
+  const pending = imageDataRequests.get(url);
+  if (pending) return pending;
+  const request = fetchImageDataUri(url, timeoutMs).then((dataUri) => {
+    imageDataRequests.delete(url);
+    if (dataUri.startsWith("data:") && imageDataCache.size >= IMAGE_DATA_CACHE_LIMIT) {
+      const oldest = imageDataCache.keys().next().value as string;
+      imageDataCache.delete(oldest);
+    }
+    if (dataUri.startsWith("data:")) imageDataCache.set(url, { expires: Date.now() + IMAGE_DATA_TTL_MS, dataUri });
+    return dataUri;
+  });
+  imageDataRequests.set(url, request);
+  return request;
 }
 // PHP number_format($v, $dec, '.', '') — smartDecimal($v, 2, true)
 const fixed = (value: number, decimals = 2) => phpRound(value, decimals).toFixed(decimals);
@@ -128,6 +180,8 @@ export class TransactionPrintService {
       } catch (err) {
         html = `<div style="padding:20px;color:#c00;">Preview error: ${e((err as Error).message)}</div>`;
       }
+      /* Start PDF prefetch while pagination runs, so the separate base64 PDF request can use cache. */
+      void this.cachedPreviewBytes(orgUID, moduleUID, header, "customer", html, org ?? {}, theme ?? {}, printCacheKey(header, orgUID, moduleUID, `preview:customer:${s(theme?.UpdatedOn)}`)).catch(() => undefined);
       /* Split into per-page HTMLs via Puppeteer — CI3 loads each directly into an iframe. */
       let pages: string[] | null = null;
       try {
@@ -163,10 +217,16 @@ export class TransactionPrintService {
    * size / margins are applied as in CI3.
    */
   async pdf(orgUID: number, transUID: number, moduleUID: number, paperSize: string): Promise<{ header: Row; bytes: Buffer } | null> {
+    const commonPromise = this.loadA4Common(orgUID, moduleUID);
     const header = await this.reads.find(orgUID, transUID, moduleUID);
     if (!header) return null;
+    const common = await commonPromise;
+    const cacheKey = printCacheKey(header, orgUID, moduleUID, `pdf:${paperSize}:${s(common.theme.UpdatedOn)}`);
+    const cachedBytes = cachedPdf(cacheKey);
+    if (cachedBytes) return { header, bytes: cachedBytes };
     const size = PdfRendererService.paperFormat(paperSize);
-    const [rawHtml, org, theme] = await Promise.all([this.a4Html(orgUID, moduleUID, header), this.orgInfo.get(orgUID), this.lookups.printTheme(orgUID, moduleUID)]);
+    const items = await this.reads.items(orgUID, transUID);
+    const { html: rawHtml, org, theme } = await this.a4HtmlWithContext(orgUID, moduleUID, header, { items, ...common });
     const footerTemplate = buildFooterTemplate(s(org?.BrandName ?? org?.Name), s(header.UniqueNumber ?? ""), s(theme?.PrimaryColor) || "#1a3c6e");
     const html = rawHtml
       .replace(STRIP_SCRIPTS, "")
@@ -176,48 +236,145 @@ export class TransactionPrintService {
       .replace(/@page\s*\{[^}]*\}/g, "")
       .replace("</head>", `<style>${pdfCss(size)}</style></head>`);
     const bytes = await this.pdfRenderer.render(html, { paperSize: size, margin: { top: "10mm", bottom: "15mm", left: "5mm", right: "5mm" }, footerTemplate });
+    storePdf(cacheKey, Buffer.from(bytes));
     return { header, bytes };
   }
 
   /* previewPdf — renders one copy PDF (copy = customer | transport | supplier) and returns it as base64. */
-  async previewPdf(orgUID: number, transUID: number, moduleUID: number, copy: string): Promise<{ Header: Row; PdfBase64: string }> {
-    const header = await this.reads.find(orgUID, transUID, moduleUID);
-    if (!header) throw new CiValidationError("Transaction not found.");
+  private async cachedPreviewBytes(
+    orgUID: number,
+    moduleUID: number,
+    header: Row,
+    copy: string,
+    rawHtml: string,
+    org: Row,
+    theme: Row,
+    cacheKeyOverride?: string
+  ): Promise<Buffer> {
+    const cacheKey = cacheKeyOverride ?? printCacheKey(header, orgUID, moduleUID, `preview:${copy}`);
+    const cached = cachedPdf(cacheKey);
+    if (cached) return cached;
     const size = PdfRendererService.paperFormat("A4");
-    const [rawHtml, org, theme] = await Promise.all([this.a4Html(orgUID, moduleUID, header), this.orgInfo.get(orgUID), this.lookups.printTheme(orgUID, moduleUID)]);
     const footerTemplate = buildFooterTemplate(s(org?.BrandName ?? org?.Name), s(header.UniqueNumber ?? ""), s(theme?.PrimaryColor) || "#1a3c6e");
-    const label   = COPY_LABELS[copy] ?? "ORIGINAL FOR RECIPIENT";
     const pdfHtml = rawHtml
       .replace(STRIP_SCRIPTS, "")
-      .replace(/__COPY_LABEL__/g, label)
+      .replace(/__COPY_LABEL__/g, COPY_LABELS[copy] ?? "ORIGINAL FOR RECIPIENT")
       .replace(/\{\{PRINT_PAGE_NUM\}\}/g, "1")
       .replace(/\{\{PRINT_TOTAL_PAGES\}\}/g, "1")
       .replace(/@page\s*\{[^}]*\}/g, "")
       .replace("</head>", `<style>${pdfCss(size)}</style></head>`);
-    const bytes = await this.pdfRenderer.render(pdfHtml, { paperSize: size, margin: { top: "10mm", bottom: "15mm", left: "5mm", right: "5mm" }, footerTemplate });
+    const bytes = Buffer.from(await this.pdfRenderer.render(pdfHtml, { paperSize: size, margin: { top: "10mm", bottom: "15mm", left: "5mm", right: "5mm" }, footerTemplate }));
+    storePdf(cacheKey, bytes);
+    return bytes;
+  }
+
+  async previewPdf(orgUID: number, transUID: number, moduleUID: number, copy: string): Promise<{ Header: Row; PdfBase64: string }> {
+    const commonPromise = this.loadA4Common(orgUID, moduleUID);
+    const header = await this.reads.find(orgUID, transUID, moduleUID);
+    if (!header) throw new CiValidationError("Transaction not found.");
+    const common = await commonPromise;
+    const cacheKey = printCacheKey(header, orgUID, moduleUID, `preview:${copy}:${s(common.theme.UpdatedOn)}`);
+    const cachedBytes = cachedPdf(cacheKey);
+    if (cachedBytes) return { Header: header, PdfBase64: cachedBytes.toString("base64") };
+    const items = await this.reads.items(orgUID, transUID);
+    const { html: rawHtml, org, theme } = await this.a4HtmlWithContext(orgUID, moduleUID, header, { items, ...common });
+    const bytes = await this.cachedPreviewBytes(orgUID, moduleUID, header, copy, rawHtml, org, theme, cacheKey);
     return { Header: header, PdfBase64: bytes.toString("base64") };
+  }
+
+  private loadA4Common(orgUID: number, moduleUID: number): Promise<{ settings: OrgSettings; txSettings: Row; org: Row; theme: Row; bank: Row | null }> {
+    return Promise.all([
+      this.orgSettings.get(orgUID),
+      this.lookups.settings(orgUID),
+      this.orgInfo.get(orgUID),
+      this.lookups.printTheme(orgUID, moduleUID),
+      this.lookups.printBankAccount(orgUID),
+    ]).then(([settings, txSettings, org, theme, bank]) => ({
+      settings,
+      txSettings: txSettings as unknown as Row,
+      org: (org ?? {}) as Row,
+      theme: (theme ?? {}) as Row,
+      bank: (bank ?? null) as Row | null,
+    }));
+  }
+
+  private async a4HtmlWithContext(
+    orgUID: number,
+    moduleUID: number,
+    header: Row,
+    preloaded?: { items?: Row[]; org?: Row; theme?: Row; bank?: Row | null; settings?: OrgSettings; txSettings?: Row }
+  ): Promise<{ html: string; org: Row; theme: Row }> {
+    const transUID = Number(header.TransUID);
+    const loaded = preloaded?.items && preloaded.org && preloaded.theme
+      ? { items: preloaded.items, org: preloaded.org, theme: preloaded.theme, bank: preloaded.bank ?? null }
+      : {
+          ...(await Promise.all([
+            preloaded?.items ? Promise.resolve(preloaded.items) : this.reads.items(orgUID, transUID),
+            preloaded?.org ? Promise.resolve(preloaded.org) : this.orgInfo.get(orgUID),
+            preloaded?.theme ? Promise.resolve(preloaded.theme) : this.lookups.printTheme(orgUID, moduleUID),
+            preloaded?.bank !== undefined ? Promise.resolve(preloaded.bank) : this.lookups.printBankAccount(orgUID),
+          ]).then(([items, org, theme, bank]) => ({ items, org: org ?? {}, theme: theme ?? {}, bank }))),
+        };
+    const html = await this.renderA4(orgUID, moduleUID, header, loaded.items, loaded.org, loaded.theme, loaded.bank,
+      preloaded?.settings && preloaded.txSettings ? { settings: preloaded.settings, txSettings: preloaded.txSettings } : undefined);
+    return { html, org: loaded.org, theme: loaded.theme };
   }
 
   // _renderA4Html with its inputs loaded — the A4 print HTML of a document already read (header)
   async a4Html(orgUID: number, moduleUID: number, header: Row): Promise<string> {
-    const transUID = Number(header.TransUID);
-    const [items, org, theme, bank] = await Promise.all([
-      this.reads.items(orgUID, transUID),
-      this.orgInfo.get(orgUID),
-      this.lookups.printTheme(orgUID, moduleUID),
-      this.lookups.printBankAccount(orgUID),
-    ]);
-    return this.renderA4(orgUID, moduleUID, header, items, org ?? {}, theme ?? {}, bank);
+    const { html } = await this.a4HtmlWithContext(orgUID, moduleUID, header);
+    return html;
   }
 
   // _renderA4Html — the organisation's template for the module, or the built-in layout without one
-  private async renderA4(orgUID: number, moduleUID: number, h: Row, items: Row[], org: Row, theme: Row, bank: Row | null): Promise<string> {
-    const [settings, txSettings, orgLogoDataUri] = await Promise.all([
-      this.orgSettings.get(orgUID),
-      this.lookups.settings(orgUID),
-      org.Logo ? inlineImageUrl(s(org.Logo)) : Promise.resolve(""),
+  private async renderA4(
+    orgUID: number,
+    moduleUID: number,
+    h: Row,
+    items: Row[],
+    org: Row,
+    theme: Row,
+    bank: Row | null,
+    preloaded?: { settings: OrgSettings; txSettings: Row }
+  ): Promise<string> {
+    const orgName = s(org.BrandName ?? org.Name);
+    const addressHtml = (l1: unknown, l2: unknown, city: unknown, state: unknown, pin: unknown) => {
+      let cityState = [e(city), e(state)].filter(Boolean).join(", ");
+      if (s(pin)) cityState += (cityState ? " - " : "") + e(pin);
+      return [e(l1), e(l2), cityState].filter(Boolean).join("<br>");
+    };
+    const initialShipHtml = addressHtml(h.ShipLine1, h.ShipLine2, h.ShipCity, h.ShipState, h.ShipPincode);
+    const orgLogoPromise = org.Logo ? inlineImageUrl(s(org.Logo), 2000) : Promise.resolve("");
+    const qrImagePromise = bank?.UPIId
+      ? inlineImageUrl(buildQrUrl(s(bank.UPIId), n(h.NetAmount), orgName, 110), 2000)
+      : Promise.resolve("");
+    const qrHtmlPromise = bank?.UPIId
+      ? Promise.all([orgLogoPromise, qrImagePromise]).then(([orgLogoDataUri, qrImageDataUri]) =>
+          buildQrHtml(s(bank.UPIId), n(h.NetAmount), orgName, orgLogoDataUri, qrImageDataUri || buildQrUrl(s(bank.UPIId), n(h.NetAmount), orgName, 110))
+        )
+      : Promise.resolve("");
+    const shipPromise = (async () => {
+      if (n(h.DispatchFrom) <= 0) return initialShipHtml;
+      const dispatch = await this.lookups.addressByUID(orgUID, n(h.DispatchFrom));
+      return dispatch && joinAddress(dispatch.Line1, dispatch.Line2, dispatch.CityText, dispatch.StateText, dispatch.Pincode)
+        ? addressHtml(dispatch.Line1, dispatch.Line2, dispatch.CityText, dispatch.StateText, dispatch.Pincode)
+        : initialShipHtml;
+    })();
+    const partyRawPromise = Number(theme.ShowPartyBalance) ? this.lookups.partyBalance(orgUID, s(h.PartyType), n(h.PartyUID)) : Promise.resolve(null);
+    const signaturePromise = this.signatureHtml(n(h.SignatureUID));
+
+    const [settings, txSettings, orgLogoDataUri, shipAddressHtml, partyBalanceRaw, signatureValue, bankQrHtml] = await Promise.all([
+      preloaded?.settings ? Promise.resolve(preloaded.settings) : this.orgSettings.get(orgUID),
+      preloaded?.txSettings ? Promise.resolve(preloaded.txSettings) : this.lookups.settings(orgUID),
+      orgLogoPromise,
+      shipPromise,
+      partyRawPromise,
+      signaturePromise,
+      qrHtmlPromise,
     ]);
-    const ctx: PrintContext = { currency: `${txSettings.currency} `, printDateFormat: txSettings.printDateFormat, timezone: settings.Timezone };
+
+    const tx = txSettings as { currency: string; printDateFormat: string };
+    const ctx: PrintContext = { currency: `${tx.currency} `, printDateFormat: tx.printDateFormat, timezone: settings.Timezone };
     const template = s(theme.TemplateHtmlContent);
     if (!template) return TransactionPrintService.genericA4(h, items, org, ctx);
 
@@ -226,12 +383,9 @@ export class TransactionPrintService {
       const date = parseDateTime(s(value));
       return date ? phpDate(ctx.printDateFormat, date, "UTC") : s(value) || "—";
     };
-    const addressHtml = (l1: unknown, l2: unknown, city: unknown, state: unknown, pin: unknown) => {
-      let cityState = [e(city), e(state)].filter(Boolean).join(", ");
-      if (s(pin)) cityState += (cityState ? " - " : "") + e(pin);
-      return [e(l1), e(l2), cityState].filter(Boolean).join("<br>");
-    };
     const plainAddressHtml = (...parts: unknown[]) => parts.map(s).filter(Boolean).map(e).join("<br>");
+    let partyBalance = "";
+    if (partyBalanceRaw) partyBalance = `${cur}${smartDecimal(partyBalanceRaw.balance)} ${partyBalanceRaw.type === "Debit" ? "Dr" : "Cr"}`;
 
     // Items table and totals
     const itemRows = items
@@ -265,19 +419,11 @@ export class TransactionPrintService {
       (n(h.TaxAmount) > 0 ? `<tr><td style="${td}">Tax</td><td style="${td}">${cur}${fixed(n(h.TaxAmount))}</td></tr>` : "") +
       `<tr><td style="${td}font-weight:700;">Net Amount</td><td style="${td}font-weight:700;">${cur}${fixed(n(h.NetAmount))}</td></tr></table>`;
 
-    // Addresses: the dispatch-from address (DispatchFrom) replaces the customer's shipping address
+    // Addresses: the dispatch-from replacement already resolved above in the parallel context block.
     const billAddress = joinAddress(h.BillLine1, h.BillLine2, h.BillCity, h.BillState, h.BillPincode);
-    let shipAddressHtml = addressHtml(h.ShipLine1, h.ShipLine2, h.ShipCity, h.ShipState, h.ShipPincode);
     const customerAddressHtml =
       plainAddressHtml(h.BillLine1, h.BillLine2, h.BillCity, h.BillState, h.BillPincode) || plainAddressHtml(h.ShipLine1, h.ShipLine2, h.ShipCity, h.ShipState, h.ShipPincode);
-    if (n(h.DispatchFrom) > 0) {
-      const dispatch = await this.lookups.addressByUID(orgUID, n(h.DispatchFrom));
-      if (dispatch && joinAddress(dispatch.Line1, dispatch.Line2, dispatch.CityText, dispatch.StateText, dispatch.Pincode)) {
-        shipAddressHtml = addressHtml(dispatch.Line1, dispatch.Line2, dispatch.CityText, dispatch.StateText, dispatch.Pincode);
-      }
-    }
 
-    const orgName = s(org.BrandName ?? org.Name);
     const orgCityState = [org.CityText, org.StateText].map(s).filter(Boolean).join(", ");
     const orgInfoLines = [e(org.Line1), e(org.Line2), [e(orgCityState), e(org.Pincode)].filter(Boolean).join(" - "), org.GSTIN ? `<b>GSTIN:</b> ${e(org.GSTIN)}` : ""].filter(Boolean).join("<br>");
     const notesPart = h.Notes ? `<p style="font-size:8pt;margin-top:4px;"><strong>Notes:</strong> ${nl2br(e(h.Notes))}</p>` : "";
@@ -289,11 +435,6 @@ export class TransactionPrintService {
     const hsnSgst = items.reduce((sum, item) => sum + n(item.SgstAmount), 0);
     const hsnIgst = items.reduce((sum, item) => sum + n(item.IgstAmount), 0);
 
-    let partyBalance = "";
-    if (Number(theme.ShowPartyBalance)) {
-      const balance = await this.lookups.partyBalance(orgUID, s(h.PartyType), n(h.PartyUID));
-      if (balance) partyBalance = `${cur}${smartDecimal(balance.balance)} ${balance.type === "Debit" ? "Dr" : "Cr"}`;
-    }
     const createdOn = parseDateTime(s(h.CreatedOn));
 
     const tokens: Record<string, string> = {
@@ -367,8 +508,8 @@ export class TransactionPrintService {
       "{{BANK_IFSC}}": bank ? e(bank.IFSC) : "",
       "{{BANK_BRANCH}}": bank ? e(bank.BranchName) : "",
       "{{BANK_UPI_ID}}": bank ? e(bank.UPIId) : "",
-      "{{BANK_QR_HTML}}": buildQrHtml(s(bank?.UPIId), n(h.NetAmount), orgName, s(org.Logo)),
-      "{{SIGNATURE_SPACE}}": await this.signatureHtml(n(h.SignatureUID)),
+      "{{BANK_QR_HTML}}": bankQrHtml,
+      "{{SIGNATURE_SPACE}}": signatureValue,
       "{{COPY_LABEL}}": "__COPY_LABEL__",
       "{{HSN_TOTAL_TAXABLE}}": fixed(hsnTaxable),
       "{{HSN_TOTAL_CGST}}": fixed(hsnCgst),
@@ -388,7 +529,8 @@ export class TransactionPrintService {
       `body,body *{font-family:'${font.replace(/'/g, "\\'")}',Arial,Helvetica,sans-serif !important;}${WATERMARK}</style>`;
     if (!SYSTEM_FONTS.includes(font)) style += `<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=${font.replace(/ /g, "+")}:wght@400;600;700&display=swap">`;
     html = html.replace("</head>", `${style}</head>`);
-    return orgName ? html.replace(/<body([^>]*)>/i, `<body$1><div class="r2k-watermark">${e(orgName)}</div>`) : html;
+    const result = orgName ? html.replace(/<body([^>]*)>/i, `<body$1><div class="r2k-watermark">${e(orgName)}</div>`) : html;
+    return result;
   }
 
   // _buildSignatureHtml — a drawn (data URL) or uploaded signature, else the blank space
@@ -401,7 +543,7 @@ export class TransactionPrintService {
       const raw = s(signature.DrawData);
       src = raw.startsWith("data:image/") ? raw : `data:${s(signature.MimeType) || "image/png"};base64,${raw}`;
     } else if (signature.ImagePath) {
-      src = resolveCdnUrl(s(signature.ImagePath));
+      src = await inlineImageUrl(resolveCdnUrl(s(signature.ImagePath)), 2000);
     } else {
       return SIGNATURE_SPACE;
     }

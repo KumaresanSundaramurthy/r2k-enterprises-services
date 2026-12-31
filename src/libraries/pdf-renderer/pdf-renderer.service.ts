@@ -1,4 +1,4 @@
-import { Injectable, Logger, OnModuleDestroy } from "@nestjs/common";
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
 import { existsSync } from "fs";
 import type { Browser, PaperFormat } from "puppeteer-core";
 
@@ -97,7 +97,7 @@ async function fetchInlinedFontCss(googleFontsUrl: string): Promise<string> {
  * in the 400–700 ms range.
  */
 @Injectable()
-export class PdfRendererService implements OnModuleDestroy {
+export class PdfRendererService implements OnModuleDestroy, OnModuleInit {
   private readonly logger = new Logger(PdfRendererService.name);
   private browser: Promise<Browser> | null = null;
 
@@ -269,6 +269,21 @@ export class PdfRendererService implements OnModuleDestroy {
       return pageHtmls;
     } finally {
       await page.close().catch(() => undefined);
+    }
+  }
+
+  async onModuleInit(): Promise<void> {
+    // Complete the cold Chrome startup before the API is considered ready; otherwise the first user
+    // pays the browser-launch cost on their preview click.
+    await this.warmup();
+  }
+
+  private async warmup(): Promise<void> {
+    try {
+      await this.render("<html><body><p>R2K</p></body></html>", { paperSize: "A4", timeoutMs: 30000 });
+      this.logger.log("PDF renderer warmed");
+    } catch (err) {
+      this.logger.warn(`PDF renderer warm-up skipped: ${(err as Error).message}`);
     }
   }
 

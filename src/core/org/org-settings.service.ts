@@ -25,9 +25,14 @@ export interface OrgSettings {
  */
 @Injectable()
 export class OrgSettingsService {
+  private static readonly MEM_TTL_MS = 30_000;
+  private readonly memCache = new Map<number, { expires: number; value: OrgSettings }>();
+
   constructor(private readonly db: DatabaseService) {}
 
   async get(orgUID: number): Promise<OrgSettings> {
+    const cached = this.memCache.get(orgUID);
+    if (cached && cached.expires > Date.now()) return cached.value;
     const row = await this.db
       .read("Organisation.OrganisationTbl as Org")
       .select(
@@ -47,7 +52,7 @@ export class OrgSettingsService {
     if (!row) {
       throw new CiValidationError("Organisation not found.");
     }
-    return {
+    const result: OrgSettings = {
       OrgUID: toInt(row.OrgUID),
       OrgToken: row.OrgToken ?? "",
       Timezone: row.Timezone || "UTC",
@@ -57,6 +62,8 @@ export class OrgSettingsService {
       EnableStorage: toInt(row.EnableStorage),
       MandatoryStorage: toInt(row.MandatoryStorage),
     };
+    this.memCache.set(orgUID, { expires: Date.now() + OrgSettingsService.MEM_TTL_MS, value: result });
+    return result;
   }
 
   /**

@@ -9,6 +9,9 @@ import { DatabaseService } from "../../core/database/database.service";
  */
 @Injectable()
 export class OrgInfoCacheService {
+  private static readonly MEM_TTL_MS = 30_000;
+  private readonly memCache = new Map<number, { expires: number; value: Record<string, unknown> | null }>();
+
   constructor(
     private readonly db: DatabaseService,
     private readonly upstash: UpstashService
@@ -16,6 +19,7 @@ export class OrgInfoCacheService {
 
   // Deletes and rebuilds org-info (and drops the dispatch-address cache, which CI3 clears with it)
   async refresh(orgUID: number): Promise<void> {
+    this.memCache.delete(orgUID);
     const info = await this.receiptInfo(orgUID);
     const orgToken = String(info?.OrgToken ?? "");
     const key = orgToken ? this.upstash.orgKey("org-info", orgToken) : `org-info-${orgUID}`;
@@ -27,14 +31,20 @@ export class OrgInfoCacheService {
 
   // getOrgInfoCached — the cached header (built on a miss), for page previews
   async get(orgUID: number): Promise<Record<string, unknown> | null> {
+    const mem = this.memCache.get(orgUID);
+    if (mem && mem.expires > Date.now()) return mem.value;
     const info = await this.receiptInfo(orgUID);
-    if (!info) return null;
+    if (!info) {
+      this.memCache.set(orgUID, { expires: Date.now() + OrgInfoCacheService.MEM_TTL_MS, value: null });
+      return null;
+    }
     const key = info.OrgToken ? this.upstash.orgKey("org-info", String(info.OrgToken)) : `org-info-${orgUID}`;
     let cached = await this.upstash.get<Record<string, unknown>>(key);
     if (!cached) {
       cached = { ...info, Logo: resolveCdnUrl(String(info.Logo ?? "")) };
       await this.upstash.set(key, cached, Number(process.env.LOGIN_EXPIRE_SECS) || 86400);
     }
+    this.memCache.set(orgUID, { expires: Date.now() + OrgInfoCacheService.MEM_TTL_MS, value: cached });
     return cached;
   }
 
