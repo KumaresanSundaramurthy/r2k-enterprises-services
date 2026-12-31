@@ -27,9 +27,12 @@ export function phpRound(value: number, decimals = 0): number {
   return (Math.sign(value) * Math.round(Math.abs(value) * factor + Number.EPSILON)) / factor;
 }
 
-// PHP's (int)(bool)$value: "0", "", null and the BIT(0) byte are false; anything else is true.
+/* PHP's (int)(bool)$value: "0", "", null and the BIT(0) byte are false; anything else is true.
+   MongoDB stores tinyint(1) columns as native booleans, so handle those before string coercion —
+   String(false) === "false" which is truthy under the old string-only check. */
 export function phpBool(value: unknown): boolean {
   if (value === null || value === undefined) return false;
+  if (typeof value === "boolean") return value;
   const str = String(value);
   return str !== "" && str !== "0" && str !== "\u0000";
 }

@@ -42,6 +42,7 @@ export class SessionDataRepository {
         "Sub.MainMenuUID",
         "RSM.SubMenuUID",
         "Sub.Name as SubMenuName",
+        "Sub.ModuleUID as ModuleUID",
         "Sub.UrlPath",
         "Sub.ParentSubMenuUID",
         "Sub.IsParent",

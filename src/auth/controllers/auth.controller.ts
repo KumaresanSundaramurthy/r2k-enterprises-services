@@ -109,11 +109,25 @@ export class AuthController {
   @ApiOperation({ summary: "Current session context: user, org, role and general settings" })
   async session(@ErpSession() session: ErpSessionContext) {
     const d = session.data;
+    const roleUID = Number(d.User?.RoleUID ?? 0);
+    const orgToken = String(d.Org?.OrgToken ?? "");
+    const [roleMenus, roleSubMenus, roleTabs, roleActions] =
+      roleUID > 0 && orgToken
+        ? await Promise.all([
+            this.upstash.get<unknown[]>(this.upstash.orgKey(`role-menus-${roleUID}`, orgToken)).catch(() => null),
+            this.upstash.get<unknown[]>(this.upstash.orgKey(`role-submenus-${roleUID}`, orgToken)).catch(() => null),
+            this.upstash.get<Record<string, Record<string, number>>>(this.upstash.orgKey(`role-tabs-${roleUID}`, orgToken)).catch(() => null),
+            this.upstash.get<Record<string, Array<{ code: string; label: string; enabled: number }>>>(
+              this.upstash.orgKey(`role-module-actions-${roleUID}`, orgToken)
+            ).catch(() => null),
+          ])
+        : [null, null, null, null];
+
     return {
       Error: false,
       User: {
         UserUID: Number(d.User?.UserUID ?? 0),
-        RoleUID: Number(d.User?.RoleUID ?? 0),
+        RoleUID: roleUID,
         UserName: d.User?.UserName ?? "",
         FullName: `${d.User?.FirstName ?? ""} ${d.User?.LastName ?? ""}`.trim(),
         EmailAddress: d.User?.EmailAddress ?? "",
@@ -122,7 +136,7 @@ export class AuthController {
       Org: {
         OrgUID: Number(d.Org?.OrgUID ?? 0),
         OrgName: d.Org?.OrgName ?? "",
-        OrgToken: d.Org?.OrgToken ?? "",
+        OrgToken: orgToken,
         BranchUID: Number((d.Org as Record<string, unknown>)?.BranchUID ?? 1),
         BranchName: String((d.Org as Record<string, unknown>)?.BranchName ?? "Main"),
       },
@@ -134,6 +148,10 @@ export class AuthController {
           }
         : null,
       GenSettings: d.GenSettings ?? {},
+      RoleMenus: roleMenus ?? [],
+      RoleSubMenus: roleSubMenus ?? [],
+      RoleTabs: roleTabs ?? {},
+      RoleActions: roleActions ?? {},
     };
   }
 
