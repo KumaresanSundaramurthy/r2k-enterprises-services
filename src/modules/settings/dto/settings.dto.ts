@@ -96,6 +96,10 @@ export class BankFormDto extends OrgUserContextDto {
   @ApiPropertyOptional({ description: "1 = make it the default bank" }) @Allow() IsDefault?: string | number;
 }
 
+export class CashOpeningDto extends OrgUserContextDto {
+  @ApiProperty({ type: Number }) @Allow() OpeningBalance?: string | number;
+}
+
 export class FundTransferDto extends OrgUserContextDto {
   @ApiProperty() @Allow() FromBankUID?: string | number;
   @ApiProperty() @Allow() ToBankUID?: string | number;

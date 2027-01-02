@@ -1,4 +1,4 @@
-import { Injectable, Logger } from "@nestjs/common";
+import { BadGatewayException, BadRequestException, Injectable, Logger } from "@nestjs/common";
 
 // Upstash REST store shared with CI3 (CI3's Upstashservice): browser-readable flags and caches such as credit-settings.
 @Injectable()
@@ -113,6 +113,13 @@ export class UpstashService {
     return (await this.command<string[]>(["SMEMBERS", key])) ?? [];
   }
 
+  // Counter that expires ttlSeconds after its first hit; null when Redis is unavailable
+  async incr(key: string, ttlSeconds: number): Promise<number | null> {
+    const count = await this.command<number>(["INCR", key]);
+    if (count === 1) await this.expire(key, ttlSeconds);
+    return count;
+  }
+
   async expire(key: string, ttlSeconds: number): Promise<void> {
     await this.command(["EXPIRE", key, String(Math.floor(ttlSeconds))]);
   }
@@ -137,6 +144,34 @@ export class UpstashService {
     } catch (err) {
       this.logger.warn(`Upstash pipeline (${commands.map((c) => c[0]).join(",")}) failed: ${(err as Error).message}`);
     }
+  }
+
+  /* Forwards a command (or a pipeline) and returns Upstash's own reply body, for the browser cache gateway.
+     Callers must have authorised every key first. */
+  async proxy(path: "" | "/pipeline", payload: string[] | string[][]): Promise<unknown> {
+    const url = (process.env.UPSTASH_REDIS_REST_URL || "").replace(/\/+$/, "");
+    const token = process.env.UPSTASH_REDIS_REST_TOKEN || "";
+    if (!url || !token) throw new BadGatewayException("Cache is not configured.");
+
+    let res: Response;
+    try {
+      res = await fetch(url + path, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(8000),
+      });
+    } catch (err) {
+      this.logger.warn(`Upstash proxy failed: ${(err as Error).message}`);
+      throw new BadGatewayException("Cache is unavailable.");
+    }
+    // 400 is a command error (e.g. wrong key type); callers treat it as a miss
+    if (res.status === 400) throw new BadRequestException("Cache command failed.");
+    if (!res.ok) {
+      this.logger.warn(`Upstash proxy failed: HTTP ${res.status}`);
+      throw new BadGatewayException("Cache is unavailable.");
+    }
+    return res.json();
   }
 
   // Cache failures never break a request: they are logged and treated as a miss.

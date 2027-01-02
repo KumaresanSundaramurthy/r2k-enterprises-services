@@ -11,6 +11,8 @@ import { SubscribeController } from "./controllers/subscribe.controller";
 import { SubscriptionController } from "./controllers/subscription.controller";
 import { RenewalController } from "./controllers/renewal.controller";
 import { SignupService } from "./services/signup.service";
+import { AppSignupController } from "./controllers/app-signup.controller";
+import { AppSignupService } from "./services/app-signup.service";
 import { SubscriptionBillingService } from "./services/subscription-billing.service";
 import { BillingPlanService } from "./services/billing-plan.service";
 import { RazorpaySubscriptionService } from "./services/razorpay-subscription.service";
@@ -46,9 +48,10 @@ import { SubscriptionCheckService } from "./services/subscription-check.service"
 // ERP (CI3) user authentication. Sessions are shared with the CI3 app through Redis and the JWT_KEY-signed cookie.
 @Module({
   imports: [JwtModule.register({ secret: process.env.JWT_KEY, signOptions: { algorithm: "HS256" } }), BillingModule, CustomersModule],
-  controllers: [AuthController, PasswordController, EmailVerificationController, OAuthController, OnboardingController, CiUserLookupController, CiSubscriptionController, CiLaunchController, CiSignupController, CiBillingController, CiCheckoutController, SubscribeController, SubscriptionController, RenewalController, RazorpayController, CiDevToolsController],
+  controllers: [AuthController, AppSignupController, PasswordController, EmailVerificationController, OAuthController, OnboardingController, CiUserLookupController, CiSubscriptionController, CiLaunchController, CiSignupController, CiBillingController, CiCheckoutController, SubscribeController, SubscriptionController, RenewalController, RazorpayController, CiDevToolsController],
   providers: [
     SignupService,
+    AppSignupService,
     SubscriptionBillingService,
     BillingPlanService,
     RazorpaySubscriptionService,

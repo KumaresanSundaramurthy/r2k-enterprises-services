@@ -64,12 +64,12 @@ export class SignupService {
     private readonly upstash: UpstashService
   ) {}
 
-  async doSignup(form: Form, meta: RequestMeta): Promise<LoginResult & { Message: string; IsPaidPlan: boolean; checkoutUrl?: string }> {
+  async doSignup(form: Form, meta: RequestMeta, emailVerified = false): Promise<LoginResult & { Message: string; IsPaidPlan: boolean; checkoutUrl?: string }> {
     await this.validate(form);
 
     let registered: { orgUID: number; userUID: number; sectorPlanUID: number; isPaidPlan: boolean };
     try {
-      registered = await this.registerOrganisation(form);
+      registered = await this.registerOrganisation(form, emailVerified);
     } catch (err) {
       TelegramNotifier.error("Signup_model::registerOrganisation", err, { OrgEmail: text(form, "OrgEmail") });
       throw new CiValidationError(FAILED_MESSAGE);
@@ -514,22 +514,34 @@ export class SignupService {
     if (text(form, "GSTIN")) {
       const gstin = text(form, "GSTIN").toUpperCase();
       if (!GSTIN_PATTERN.test(gstin)) throw new CiValidationError("GSTIN format is invalid.");
-      const taken = await erpKnexRead("Organisation.OrganisationTbl").where({ GSTIN: gstin, IsDeleted: 0 }).whereNot("GSTIN", "").first("OrgUID");
-      if (taken) throw new CiValidationError("This GSTIN is already registered.");
+      if (await this.isGstinTaken(gstin)) throw new CiValidationError("This GSTIN is already registered.");
     }
-    const emailTaken = await erpKnexRead("Users.UserTbl").where({ EmailAddress: text(form, "OrgEmail").toLowerCase(), IsDeleted: 0 }).first("UserUID");
-    if (emailTaken) throw new CiValidationError("This email address is already registered.");
+    if (await this.isEmailTaken(text(form, "OrgEmail"))) throw new CiValidationError("This email address is already registered.");
+    if (await this.isMobileTaken(mobile)) throw new CiValidationError("This mobile number is already registered.");
+    if (await this.isUsernameTaken(text(form, "AdminUsername"))) throw new CiValidationError("This username is already taken. Please choose another.");
+  }
 
-    const mobileInOrg = await erpKnexRead("Organisation.OrganisationTbl").where({ MobileNumber: mobile, IsDeleted: 0 }).first("OrgUID");
-    const mobileInUser = mobileInOrg ? null : await erpKnexRead("Users.UserTbl").where({ MobileNumber: mobile, IsDeleted: 0 }).first("UserUID");
-    if (mobileInOrg || mobileInUser) throw new CiValidationError("This mobile number is already registered.");
+  // Uniqueness checks, shared with the mobile app signup
+  async isGstinTaken(gstin: string): Promise<boolean> {
+    return !!(await erpKnexRead("Organisation.OrganisationTbl").where({ GSTIN: gstin.toUpperCase(), IsDeleted: 0 }).first("OrgUID"));
+  }
 
-    const usernameTaken = await erpKnexRead("Users.UserTbl").where({ UserName: text(form, "AdminUsername").toLowerCase(), IsDeleted: 0 }).first("UserUID");
-    if (usernameTaken) throw new CiValidationError("This username is already taken. Please choose another.");
+  async isEmailTaken(email: string): Promise<boolean> {
+    return !!(await erpKnexRead("Users.UserTbl").where({ EmailAddress: email.toLowerCase(), IsDeleted: 0 }).first("UserUID"));
+  }
+
+  async isMobileTaken(mobile: string): Promise<boolean> {
+    const org = await erpKnexRead("Organisation.OrganisationTbl").where({ MobileNumber: mobile, IsDeleted: 0 }).first("OrgUID");
+    if (org) return true;
+    return !!(await erpKnexRead("Users.UserTbl").where({ MobileNumber: mobile, IsDeleted: 0 }).first("UserUID"));
+  }
+
+  async isUsernameTaken(username: string): Promise<boolean> {
+    return !!(await erpKnexRead("Users.UserTbl").where({ UserName: username.toLowerCase(), IsDeleted: 0 }).first("UserUID"));
   }
 
   // Signup_model::registerOrganisation
-  private async registerOrganisation(form: Form): Promise<{ orgUID: number; userUID: number; sectorPlanUID: number; isPaidPlan: boolean }> {
+  private async registerOrganisation(form: Form, emailVerified: boolean): Promise<{ orgUID: number; userUID: number; sectorPlanUID: number; isPaidPlan: boolean }> {
     const now = nowDateTime();
     const orgName = text(form, "OrgName");
     let shortCode = text(form, "ShortCode").toUpperCase();
@@ -570,6 +582,7 @@ export class SignupService {
         StateCode: text(form, "StateCode"),
         StateName: text(form, "StateName"),
         TimezoneUID: toInt(form.TimezoneUID) || 181,
+        ...(emailVerified ? { IsEmailVerified: 1 } : {}),
         IsActive: 1,
         IsDeleted: 0,
         CreatedBy: 0,
@@ -675,11 +688,13 @@ export class SignupService {
       TelegramNotifier.error("SignupService::runSignupSeed — unexpected throw", err, { OrgUID: orgUID });
     });
 
-    // Verification email — a failure does not undo the signup
-    await this.emailVerification.sendVerificationEmail(orgUID, text(form, "AdminFirstName"), email, text(form, "AppBaseUrl") || undefined).catch((err) => {
-      this.logger.error(`Verification email for org ${orgUID} failed: ${(err as Error).message}`);
-      TelegramNotifier.error("Signup_model::sendVerificationEmail", err, { OrgUID: orgUID, ToEmail: email });
-    });
+    // Verification email (skipped when the app already verified by OTP) — a failure does not undo the signup
+    if (!emailVerified) {
+      await this.emailVerification.sendVerificationEmail(orgUID, text(form, "AdminFirstName"), email, text(form, "AppBaseUrl") || undefined).catch((err) => {
+        this.logger.error(`Verification email for org ${orgUID} failed: ${(err as Error).message}`);
+        TelegramNotifier.error("Signup_model::sendVerificationEmail", err, { OrgUID: orgUID, ToEmail: email });
+      });
+    }
 
     return { orgUID, userUID, sectorPlanUID, isPaidPlan: subscription.isPaid };
   }

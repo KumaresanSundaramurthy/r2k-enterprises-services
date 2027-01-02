@@ -1,3 +1,5 @@
+import { SettingsLookupsRepository } from "../settings/settings-lookups.repository";
+import { CustomerGroupsRepository } from "./customer-groups.repository";
 import { Injectable } from "@nestjs/common";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { CiValidationError } from "../../core/response/ci-response";
@@ -16,7 +18,9 @@ export class CustomersService {
     private readonly customers: CustomersRepository,
     private readonly orgSettings: OrgSettingsService,
     private readonly creditSettings: CreditSettingsService,
-    private readonly customerBalance: CustomerBalanceService
+    private readonly customerBalance: CustomerBalanceService,
+    private readonly lookups: SettingsLookupsRepository,
+    private readonly groups: CustomerGroupsRepository
   ) {}
 
   // getCustomersPageDetails — one page of the customer list; the CI3 JS builds the rows and pagination.
@@ -104,6 +108,18 @@ export class CustomersService {
   async getNextNumber(orgUID: number) {
     const org = await this.orgSettings.get(orgUID);
     return { CustomerNumber: await this.creditSettings.getCustomerNextNumber(org) };
+  }
+
+  // getFormLookups — everything the customer form needs on open, in one round trip
+  async getFormLookups(orgUID: number) {
+    const [salutations, types, groups, next] = await Promise.all([
+      this.lookups.salutations(),
+      this.customers.findCustomerTypes(),
+      this.groups.findActiveForDropdown(orgUID),
+      // A missing number must not block the dropdowns; the field just stays empty
+      this.getNextNumber(orgUID).catch(() => ({ CustomerNumber: "" })),
+    ]);
+    return { Salutations: salutations, CustomerTypes: types, CustomerGroups: groups, CustomerNumber: next.CustomerNumber };
   }
 
   private requireCustomerUID(customerUID: number | undefined, message: string): number {

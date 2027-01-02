@@ -19,7 +19,7 @@
 ```mermaid
 flowchart LR
   CI3["CI3 ERP Web App (no direct DB)"] -->|HTTP + JWT| NEST["r2k-enterprises-services (NestJS 11)"]
-  APP["R2K Warehouse App"] -->|HTTP + Bearer JWT| NEST
+  APP["R2K One App"] -->|HTTP + Bearer JWT| NEST
   SHOP["E-Commerce Frontend"] -->|HTTP + Shop JWT| NEST
 
   NEST --> MONGO["MongoDB Atlas — 16 Mirrored DBs (182 Collections + counters)"]

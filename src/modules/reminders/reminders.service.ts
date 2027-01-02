@@ -173,8 +173,7 @@ export class RemindersService {
   /* ── Queue-based trigger (called by POST /api/reminders/automatic/fire) ── */
 
   /**
-   * Fetches all matching invoices across all orgs and pushes one BullMQ job per invoice.
-   * Returns immediately — the queue workers handle actual sending at concurrency 20.
+   * Fetches all matching invoices across all orgs and dispatches one reminder per invoice.
    * @returns void
    */
   async queueAllReminders(): Promise<void> {
@@ -235,8 +234,8 @@ export class RemindersService {
         }
 
         if (jobs.length > 0) {
-          await this.queue.addBulk(jobs);
-          this.logger.log(`Queued ${jobs.length} jobs for rule ${rule.ReminderRuleUID}`);
+          await this.dispatch(jobs);
+          this.logger.log(`Dispatched ${jobs.length} reminders for rule ${rule.ReminderRuleUID}`);
         }
       }
     }
@@ -245,7 +244,41 @@ export class RemindersService {
   }
 
   /**
-   * Sends one reminder email and logs it. Called by RemindersWorker per job.
+   * A long-running server queues the jobs for RemindersWorker. Vercel has no process that stays alive to work
+   * the queue, so there the emails are sent here, a few at a time, with the same three attempts.
+   * @param jobs - Reminder jobs of one rule
+   * @returns void
+   */
+  private async dispatch(jobs: { name: string; data: ReminderJobData; opts: object }[]): Promise<void> {
+    if (!process.env.VERCEL) {
+      await this.queue.addBulk(jobs);
+      return;
+    }
+
+    const BATCH = 5;
+    for (let i = 0; i < jobs.length; i += BATCH) {
+      await Promise.all(jobs.slice(i, i + BATCH).map((job) => this.sendWithRetry(job.data)));
+    }
+  }
+
+  /**
+   * @param data - Reminder to send
+   * @returns void, a reminder that still fails is logged and does not stop the others
+   */
+  private async sendWithRetry(data: ReminderJobData): Promise<void> {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await this.processSingleReminder(data);
+        return;
+      } catch (err) {
+        this.logger.error(`Reminder for trans ${data.transUID} failed (attempt ${attempt}): ${(err as Error).message}`);
+        if (attempt < 3) await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
+      }
+    }
+  }
+
+  /**
+   * Sends one reminder email and logs it. Called per job by RemindersWorker, or by dispatch() on Vercel.
    * @param data - ReminderJobData from the BullMQ job
    * @returns void
    */

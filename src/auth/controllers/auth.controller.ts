@@ -99,7 +99,7 @@ export class AuthController {
     return { message: "Logged out." };
   }
 
-  /* Mobile clients (R2K Warehouse app) authenticate with the Bearer token only and need the
+  /* Mobile clients (R2K One app) authenticate with the Bearer token only and need the
      session summary the web app gets server-side from JwtData. Read-only view of the Redis
      session payload the guard has just validated. */
   @Get("session")

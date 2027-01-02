@@ -1,4 +1,5 @@
 import { Module } from "@nestjs/common";
+import { SettingsLookupsRepository } from "../settings/settings-lookups.repository";
 import { CustomerAttachmentService } from "./customer-attachment.service";
 import { CustomerProfileRepository } from "./customer-profile.repository";
 import { CustomerProfileService } from "./customer-profile.service";
@@ -17,6 +18,7 @@ import { CustomersService } from "./customers.service";
   controllers: [CustomersController, CustomerGroupsController],
   providers: [
     CustomersService,
+    SettingsLookupsRepository,
     CustomerWriteService,
     CustomerProfileService,
     CustomerProfileRepository,

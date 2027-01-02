@@ -6,6 +6,11 @@ import { toArray, toJsonObject, toOptionalNumber } from "../../../core/dto/trans
 
 // Filter keys are the same as the CI3 groups tab posts (Filter[...]).
 export class GroupListFilterDto {
+  @ApiPropertyOptional({ description: "CreatedOn = newest first; default is by group name" })
+  @IsOptional()
+  @IsString()
+  SortBy?: string;
+
   @ApiPropertyOptional({ description: "Matches GroupName, GroupCode, GroupType or Mobile" })
   @IsOptional()
   @IsString()

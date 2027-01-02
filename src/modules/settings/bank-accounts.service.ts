@@ -70,8 +70,9 @@ export class BankAccountsService {
       BranchName: branchName,
       UPIId: text(form, "UPIId") || null,
       UPINumber: text(form, "UPINumber") || null,
-      OpeningBalance: Number(postValue(form, "OpeningBalance") ?? 0) || 0,
-      Notes: text(form, "Notes") || null,
+      // Only what the caller sent: the web form has neither field and must not wipe them on edit
+      ...(form.OpeningBalance !== undefined && { OpeningBalance: Number(form.OpeningBalance) || 0 }),
+      ...(form.Notes !== undefined && { Notes: text(form, "Notes") || null }),
       IsDefault: isDefault,
       UpdatedBy: userUID,
     };
@@ -84,7 +85,7 @@ export class BankAccountsService {
         message = "Bank account updated successfully.";
         return;
       }
-      const newUID = await this.repo.insert({ ...data, OrgUID: orgUID, IsCash: 0, IsActive: 1, IsDeleted: 0, CreatedBy: userUID }, trx);
+      const newUID = await this.repo.insert({ OpeningBalance: 0, Notes: null, ...data, OrgUID: orgUID, IsCash: 0, IsActive: 1, IsDeleted: 0, CreatedBy: userUID }, trx);
       // CI3 ignores a ledger failure here; the ledger is created later, on the first fund transfer
       await trx
         .transaction((ledgerTrx) => this.journal.bankLedgerUID(ledgerTrx, orgUID, newUID, userUID))
@@ -102,6 +103,15 @@ export class BankAccountsService {
     if (Number(bank.IsCash) === 1) throw new CiValidationError("Cash account cannot be deleted.");
     await this.repo.update(ctx.orgUID, { BankAccountUID: bankUID }, { IsDeleted: 1, IsActive: 0, UpdatedBy: ctx.userUID });
     return { Message: "Bank account deleted successfully." };
+  }
+
+  // setCashOpeningBalance — the only thing that can be changed on the cash account
+  async setCashOpening(form: Form, ctx: WriteContext) {
+    const value = text(form, "OpeningBalance");
+    const amount = Number(value);
+    if (!value || !Number.isFinite(amount)) throw new CiValidationError("Enter a valid opening balance.");
+    await this.repo.update(ctx.orgUID, { IsCash: 1, IsDeleted: 0 }, { OpeningBalance: amount, UpdatedBy: ctx.userUID });
+    return { Message: "Cash opening balance saved." };
   }
 
   // setDefaultBank

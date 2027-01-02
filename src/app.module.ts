@@ -58,6 +58,8 @@ import { RemindersModule } from "./modules/reminders/reminders.module";
 import { DataImportModule } from "./modules/data-import/data-import.module";
 import { CostCentersModule } from "./modules/cost-centers/cost-center.module";
 import { WebsiteVisitorsModule } from "./modules/website-visitors/website-visitors.module";
+import { CacheGatewayModule } from "./modules/cache-gateway/cache-gateway.module";
+import { SupportModule } from "./modules/support/support.module";
 
 @Module({
   imports: [
@@ -113,6 +115,8 @@ import { WebsiteVisitorsModule } from "./modules/website-visitors/website-visito
     DataImportModule,
     CostCentersModule,
     WebsiteVisitorsModule,
+    CacheGatewayModule,
+    SupportModule,
     AuthModule,
     ShopAuthModule,
     ProductsModule,

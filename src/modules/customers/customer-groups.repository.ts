@@ -58,7 +58,7 @@ export class CustomerGroupsRepository extends BaseRepository {
         on.on("C.CustomerUID", "CGM.CustomerUID").andOnVal("C.IsDeleted", "=", 0);
       })
       .groupBy("CG.GroupUID")
-      .orderBy("CG.GroupName", "asc")
+      .orderBy(filter.SortBy === "CreatedOn" ? "CG.GroupUID" : "CG.GroupName", filter.SortBy === "CreatedOn" ? "desc" : "asc")
       .limit(limit)
       .offset(BaseRepository.offset(pageNo, limit));
     this.applyListFilters(query, orgUID, filter);

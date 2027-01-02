@@ -15,6 +15,7 @@ import { BankAccountsService } from "./bank-accounts.service";
 import {
   BankFormDto,
   BankIdDto,
+  CashOpeningDto,
   BankQueryDto,
   ChargeFormDto,
   ChargeIdDto,
@@ -153,6 +154,14 @@ export class BankAccountsController {
   @ApiOperation({ summary: "Delete a bank account (not the cash account)" })
   async deleteBankDetail(@Body() dto: BankIdDto, @Req() req: Request) {
     return ciSuccess(await this.banks.delete(postInt(dto, "BankAccountUID"), writeContext(dto, req)));
+  }
+
+  @Post("setCashOpeningBalance")
+  @HttpCode(HttpStatus.OK)
+  @AcceptForm()
+  @ApiOperation({ summary: "Set the opening balance of the cash account" })
+  async setCashOpeningBalance(@Body() dto: CashOpeningDto, @Req() req: Request) {
+    return ciSuccess(await this.banks.setCashOpening({ ...dto }, writeContext(dto, req)));
   }
 
   @Post("setDefaultBank")

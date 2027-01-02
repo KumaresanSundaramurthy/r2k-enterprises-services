@@ -45,6 +45,7 @@ export interface LoginResult {
 const STEP_TWO_TTL_SECONDS = 300;
 const OTP_TTL_SECONDS = 300;
 const OTP_COOLDOWN_SECONDS = 60;
+const OTP_MAX_ATTEMPTS = 5;
 const FORCED_CHANGE_TTL_SECONDS = 900;
 const PASSWORD_MAX_AGE_DAYS = 180;
 const MAX_FAILURES_PER_IP = 10;
@@ -56,6 +57,8 @@ function formatExpiryDate(date: Date): string {
 }
 
 // Port of CI3's Login::validateUsername / doLoginForm and Oauth::_completeOAuthLogin.
+import { readSupportEmail } from "../../modules/support/support.util";
+
 @Injectable()
 export class LoginService {
   private readonly logger = new Logger(LoginService.name);
@@ -73,8 +76,8 @@ export class LoginService {
 
   // Login / forgot-password page settings (CI3 Login::_getDefaultOrgLogo + getDefaultOrgSettings)
   async loginConfig() {
-    const row = await this.organisations.findDefaultLoginSettings();
-    return { orgLogo: row?.Logo ? resolveCdnUrl(row.Logo) : "", twoStepLogin: toInt(row?.TwoStepLogin) === 1 };
+    const [row, supportEmail] = await Promise.all([this.organisations.findDefaultLoginSettings(), readSupportEmail()]);
+    return { orgLogo: row?.Logo ? resolveCdnUrl(row.Logo) : "", twoStepLogin: toInt(row?.TwoStepLogin) === 1, supportEmail };
   }
 
   // Step 1: confirm the account exists and is reachable — Google accounts are allowed through so the
@@ -197,6 +200,7 @@ export class LoginService {
     await Promise.all([
       this.upstash.set(otpKey, otp, OTP_TTL_SECONDS),
       this.upstash.set(cooldownKey, "1", OTP_COOLDOWN_SECONDS),
+      this.upstash.del(this.upstash.envKey(`login-otp-attempts-${uid}`)),
     ]);
 
     const user = await this.userRepository.findLoginUserByUID(uid);
@@ -222,7 +226,12 @@ export class LoginService {
     if (!stored) {
       throw new UnauthorizedException("OTP has expired. Please request a new one.");
     }
-    if (stored !== otp.trim()) {
+    const attempts = await this.upstash.incr(this.upstash.envKey(`login-otp-attempts-${uid}`), OTP_TTL_SECONDS);
+    if (attempts === null || attempts > OTP_MAX_ATTEMPTS) {
+      throw new HttpException("Too many attempts. Please request a new OTP.", HttpStatus.TOO_MANY_REQUESTS);
+    }
+    // Upstash returns an all-digit value as a number
+    if (String(stored) !== otp.trim()) {
       throw new UnauthorizedException("Invalid OTP. Please check and try again.");
     }
 

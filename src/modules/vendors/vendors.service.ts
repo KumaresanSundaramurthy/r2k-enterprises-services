@@ -1,3 +1,4 @@
+import { SettingsLookupsRepository } from "../settings/settings-lookups.repository";
 import { Injectable } from "@nestjs/common";
 import { OrgSettingsService } from "../../core/org/org-settings.service";
 import { CiValidationError } from "../../core/response/ci-response";
@@ -17,7 +18,18 @@ export class VendorsService {
     private readonly vendors: VendorsRepository,
     private readonly orgSettings: OrgSettingsService,
     private readonly creditSettings: CreditSettingsService,
+    private readonly lookups: SettingsLookupsRepository,
   ) {}
+
+  // getFormLookups — everything the vendor form needs on open, in one round trip
+  async getFormLookups(orgUID: number) {
+    const [salutations, next] = await Promise.all([
+      this.lookups.salutations(),
+      // A missing number must not block the dropdown; the field just stays empty
+      this.getNextNumber(orgUID).catch(() => ({ VendorNumber: "" })),
+    ]);
+    return { Salutations: salutations, VendorNumber: next.VendorNumber };
+  }
 
   // getVendorsPageDetails — one page of the vendor list; the CI3 JS builds the rows and pagination.
   async getPage(orgUID: number, pageNo: number, dto: VendorListDto) {

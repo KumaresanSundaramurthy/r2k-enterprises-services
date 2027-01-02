@@ -240,6 +240,12 @@ export class CustomersController {
     );
   }
 
+  @Get("getFormLookups")
+  @ApiOperation({ summary: "All data the customer form loads on open (Salutations, CustomerTypes, CustomerGroups, CustomerNumber)" })
+  async getFormLookups(@Query() dto: OrgContextDto) {
+    return ciSuccess(await this.customersService.getFormLookups(dto.orgId));
+  }
+
   @Get("getNextCustomerNumber")
   @ApiOperation({ summary: "Next customer number for the new-customer form" })
   async getNextCustomerNumber(@Query() dto: OrgContextDto) {

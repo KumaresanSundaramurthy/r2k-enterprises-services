@@ -73,33 +73,98 @@ export class PurchasePriceListRepository extends BaseRepository {
     return row ?? null;
   }
 
-  // getPriceHistory — every logged purchase price of the product from the vendor, newest first
+  // getPriceHistory — every logged purchase price of the product from the vendor, newest first.
+  // Falls back to actual purchase bill lines (Transaction.TransProductsTbl) when PurchasePriceLogTbl
+  // has no rows yet (since upsertFromPurchase only maintains PurchasePriceListTbl).
   async history(orgUID: number, productUID: number, vendorUID: number, limit: number, offset: number): Promise<{ rows: Row[]; total: number }> {
     const scope = { "L.OrgUID": orgUID, "L.ProductUID": productUID, "L.VendorUID": vendorUID, "L.IsDeleted": 0 };
     const counted = await this.read(`${LOG} as L`).count("L.PriceLogUID as Total").where(scope).first();
     const total = Number(counted?.Total ?? 0);
-    if (total === 0) return { rows: [], total };
-    const rows = await this.read(`${LOG} as L`)
-      .select(
-        "L.PriceLogUID",
-        "L.EntryDate",
-        "L.PurchasePrice",
-        "L.Qty",
-        "L.Unit",
-        "L.PreviousPrice",
-        "L.PriceDiff",
-        "L.PriceDiffPct",
-        "L.Direction",
-        "L.Source",
-        "L.TransactionUID",
-        "L.Remarks",
-        "L.CreatedAt"
-      )
-      .where(scope)
-      .orderBy([{ column: "L.EntryDate", order: "desc" }, { column: "L.PriceLogUID", order: "desc" }])
-      .limit(limit)
-      .offset(offset);
-    return { rows, total };
+    if (total > 0) {
+      const rows = await this.read(`${LOG} as L`)
+        .select(
+          "L.PriceLogUID",
+          "L.EntryDate",
+          "L.PurchasePrice",
+          "L.Qty",
+          "L.Unit",
+          "L.PreviousPrice",
+          "L.PriceDiff",
+          "L.PriceDiffPct",
+          "L.Direction",
+          "L.Source",
+          "L.TransactionUID",
+          "L.Remarks",
+          "L.CreatedAt"
+        )
+        .where(scope)
+        .orderBy([{ column: "L.EntryDate", order: "desc" }, { column: "L.PriceLogUID", order: "desc" }])
+        .limit(limit)
+        .offset(offset);
+      return { rows, total };
+    }
+
+    // Fallback: derive full price history from saved Purchase bills (ModuleUID = 105)
+    const [rawRows] = await this.read.raw(
+      `SELECT Tp.TransProdUID,
+              Ts.TransUID,
+              Ts.TransDate,
+              Ts.UniqueNumber,
+              Tp.UnitPrice,
+              Tp.Quantity,
+              Tp.PrimaryUnitName,
+              (COALESCE(Tp.CgstAmount, 0) + COALESCE(Tp.SgstAmount, 0) + COALESCE(Tp.IgstAmount, 0)) AS TaxAmt,
+              Ts.CreatedOn
+         FROM Transaction.TransProductsTbl AS Tp
+         JOIN Transaction.TransactionsTbl AS Ts
+           ON Ts.TransUID = Tp.TransUID
+        WHERE Tp.OrgUID = ?
+          AND Tp.ProductUID = ?
+          AND Tp.IsDeleted = 0
+          AND Ts.OrgUID = ?
+          AND Ts.PartyUID = ?
+          AND Ts.PartyType = 'S'
+          AND Ts.ModuleUID = 105
+          AND Ts.IsDeleted = 0
+          AND Ts.IsCancelled = 0
+          AND Ts.DocStatus NOT IN ('Draft', 'Cancelled')
+        ORDER BY Ts.TransDate ASC, Ts.TransUID ASC, Tp.TransProdUID ASC`,
+      [orgUID, productUID, orgUID, vendorUID]
+    );
+
+    const chronological: Row[] = Array.isArray(rawRows) ? rawRows : [];
+    if (chronological.length === 0) return { rows: [], total: 0 };
+
+    let prevPrice: number | null = null;
+    const computed: Row[] = chronological.map((r) => {
+      const price = Number(r.UnitPrice ?? 0) || 0;
+      const qty = Number(r.Quantity ?? 0) || 0;
+      const taxAmt = Number(r.TaxAmt ?? 0) || 0;
+      const diff = prevPrice !== null ? phpRound(price - prevPrice, 4) : 0;
+      const diffPct = prevPrice !== null && prevPrice > 0 ? phpRound((diff / prevPrice) * 100, 2) : 0;
+      const direction = prevPrice === null ? 0 : diff > 0 ? 1 : diff < 0 ? 2 : 0;
+      const out: Row = {
+        PriceLogUID: r.TransProdUID,
+        EntryDate: r.TransDate,
+        PurchasePrice: price,
+        Qty: qty,
+        Unit: r.PrimaryUnitName ?? "",
+        TaxAmt: taxAmt,
+        PreviousPrice: prevPrice,
+        PriceDiff: diff,
+        PriceDiffPct: diffPct,
+        Direction: direction,
+        Source: String(r.UniqueNumber ?? "Purchase"),
+        TransactionUID: r.TransUID,
+        Remarks: null,
+        CreatedAt: r.CreatedOn,
+      };
+      prevPrice = price;
+      return out;
+    });
+
+    computed.reverse();
+    return { rows: computed.slice(offset, offset + limit), total: computed.length };
   }
 
   private base(orgUID: number, branchUID: number, filter: PriceListFilter): Knex.QueryBuilder {

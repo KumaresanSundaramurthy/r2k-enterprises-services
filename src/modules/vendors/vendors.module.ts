@@ -1,6 +1,8 @@
 import { Module } from "@nestjs/common";
+import { SettingsLookupsRepository } from "../settings/settings-lookups.repository";
 import { VendorAttachmentService } from "./vendor-attachment.service";
 import { VendorCacheService } from "./vendor-cache.service";
+import { VendorExportService } from "./vendor-export.service";
 import { VendorGroupWriteService } from "./vendor-group-write.service";
 import { VendorGroupsController } from "./vendor-groups.controller";
 import { VendorGroupsRepository } from "./vendor-groups.repository";
@@ -16,10 +18,12 @@ import { VendorsService } from "./vendors.service";
   controllers: [VendorsController, VendorGroupsController],
   providers: [
     VendorsService,
+    SettingsLookupsRepository,
     VendorWriteService,
     VendorProfileService,
     VendorProfileRepository,
     VendorCacheService,
+    VendorExportService,
     VendorAttachmentService,
     VendorsRepository,
     VendorGroupsService,

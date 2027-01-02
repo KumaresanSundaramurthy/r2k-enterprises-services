@@ -61,6 +61,21 @@ export function passwordResetEmail(firstName: string, resetLink: string): EmailC
   };
 }
 
+export function signupOtpEmail(otp: string): EmailContent {
+  const body = `        <p style="margin:0 0 20px;font-size:14px;color:#94a3b8;line-height:1.7;">Use this code to verify your email and finish creating your account. It is valid for <strong style="color:#f59e0b;">10 minutes</strong>.</p>
+        <p style="margin:0 0 20px;font-size:32px;font-weight:800;letter-spacing:8px;color:#f1f5f9;">${otp}</p>
+        <p style="margin:0;font-size:12px;color:#475569;">If you did not request this, ignore this email.</p>`;
+  return {
+    subject: "Your signup verification code — Rishika 2K Enterprises",
+    html: darkLayout(
+      "245,158,11",
+      '<span style="font-size:12px;font-weight:700;color:#040b18;letter-spacing:1px;">VERIFY YOUR EMAIL</span>',
+      "linear-gradient(90deg,#f59e0b,#d97706)",
+      body
+    ),
+  };
+}
+
 export function passwordChangedEmail(firstName: string, loginUrl: string): EmailContent {
   const name = escapeHtml(firstName);
   const changedAt = new Date().toLocaleString("en-GB", {

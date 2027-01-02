@@ -56,7 +56,7 @@ export class VendorGroupsRepository extends BaseRepository {
           : this.read.raw("NULL AS ??", ["PrimaryName"])
       )
       .groupBy("VG.GroupUID")
-      .orderBy("VG.GroupName", "asc")
+      .orderBy(filter.SortBy === "CreatedOn" ? "VG.GroupUID" : "VG.GroupName", filter.SortBy === "CreatedOn" ? "desc" : "asc")
       .limit(limit)
       .offset(BaseRepository.offset(pageNo, limit));
     if (hasMembers) {

@@ -1,4 +1,5 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, UploadedFiles, UseFilters, UseGuards, UseInterceptors } from "@nestjs/common";
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query, Req, Res, StreamableFile, UploadedFiles, UseFilters, UseGuards, UseInterceptors } from "@nestjs/common";
+import { Response } from "express";
 import { FileFieldsInterceptor } from "@nestjs/platform-express";
 import { ApiBearerAuth, ApiConsumes, ApiExcludeEndpoint, ApiOperation, ApiParam, ApiTags } from "@nestjs/swagger";
 import { Request } from "express";
@@ -11,7 +12,7 @@ import { postInt, postIntList, postString } from "../../core/utils/form-values";
 import { CommunicationDto } from "../../libraries/communication/communication.dto";
 import { CommunicationService } from "../../libraries/communication/communication.service";
 import { VendorFormDto } from "./dto/vendor-form.dto";
-import { VendorListDto, VendorSearchListDto } from "./dto/vendor-list.dto";
+import { VendorExportDto, VendorListDto, VendorSearchListDto } from "./dto/vendor-list.dto";
 import {
   VendorBillingAddressDto,
   VendorBulkDeleteDto,
@@ -23,6 +24,7 @@ import {
 } from "./dto/vendor-write.dto";
 import { VendorAttachmentService } from "./vendor-attachment.service";
 import { VendorCacheService } from "./vendor-cache.service";
+import { VendorExportService } from "./vendor-export.service";
 import { VendorProfileService } from "./vendor-profile.service";
 import { VendorWriteService } from "./vendor-write.service";
 import { VendorsService } from "./vendors.service";
@@ -53,6 +55,7 @@ export class VendorsController {
     private readonly vendorWrite: VendorWriteService,
     private readonly vendorProfile: VendorProfileService,
     private readonly vendorCache: VendorCacheService,
+    private readonly vendorExport: VendorExportService,
     private readonly vendorAttachments: VendorAttachmentService,
     private readonly communication: CommunicationService
   ) {}
@@ -71,10 +74,36 @@ export class VendorsController {
     return ciSuccess(await this.vendorsService.getDetail(dto.orgId, Number(uid)));
   }
 
+  @Get("getFormLookups")
+  @ApiOperation({ summary: "All data the vendor form loads on open (Salutations, VendorNumber)" })
+  async getFormLookups(@Query() dto: OrgContextDto) {
+    return ciSuccess(await this.vendorsService.getFormLookups(dto.orgId));
+  }
+
   @Get("getNextVendorNumber")
   @ApiOperation({ summary: "Next vendor number for the new-vendor form (VendorNumber)" })
   async getNextVendorNumber(@Query() dto: OrgContextDto) {
     return ciSuccess(await this.vendorsService.getNextNumber(dto.orgId));
+  }
+
+  @Post("exportVendors")
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: "Export the filtered vendor list",
+    description:
+      "CSV / Excel: the file itself (Content-Disposition: attachment; Vendor_Data.csv / .xlsx). " +
+      "Pdf / Print: { Error: false, HtmlData } — an A4 landscape page for PDF generation or printing.",
+  })
+  async exportVendors(@Body() dto: VendorExportDto, @Res({ passthrough: true }) res: Response) {
+    const result = await this.vendorExport.export(dto);
+    if (result.kind === "html") return ciSuccess({ HtmlData: result.html });
+    res.set({
+      "Content-Type": result.contentType,
+      "Content-Disposition": `attachment; filename="${result.fileName}"`,
+      "Access-Control-Expose-Headers": "Content-Disposition",
+      Pragma: "no-cache",
+    });
+    return new StreamableFile(result.body);
   }
 
   @Get("getVendorSearchList")
